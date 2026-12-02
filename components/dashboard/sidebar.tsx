@@ -4,6 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useState } from "react";
 import { cn } from "@/lib/utils";
+import { Logo } from "@/components/chat/logo";
 
 const NAV = [
 {
@@ -74,9 +75,7 @@ open ? "translate-x-0" : "translate-x-full"
 >
 <div className="flex h-16 shrink-0 items-center justify-between border-b border-line px-5">
 <div className="flex items-center gap-2">
-<span className="flex h-8 w-8 items-center justify-center rounded-md bg-brand-500 text-xs font-bold text-white">
-NL
-</span>
+<Logo size={32} className="h-8 w-8" />
 
 <span className="text-sm font-semibold text-white">
 NL Agent
@@ -128,9 +127,7 @@ aria-label="Navigation principale"
 className="hidden w-64 shrink-0 border-r border-line bg-surface md:block"
 >
 <div className="flex h-16 items-center gap-2 border-b border-line px-6">
-<span className="flex h-7 w-7 items-center justify-center rounded-md bg-brand-500 text-xs font-bold text-white">
-NL
-</span>
+<Logo size={32} className="h-8 w-8" />
 
 <span className="text-sm font-semibold text-white">
 NL Agent
