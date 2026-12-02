@@ -27,8 +27,8 @@ if (!session) {
 redirect("/auth/login");
 }
 
-// Seul le propriétaire de NL Agent peut accéder à l'administration
-if (session.role !== "OWNER") {
+// Seul un administrateur de la plateforme peut accéder aux données globales
+if (session.role !== "PLATFORM_ADMIN") {
 redirect("/dashboard");
 }
 
