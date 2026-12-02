@@ -13,7 +13,8 @@ export function rateLimit(key: string, limit: number, windowMs: number) {
 
   if (recent.length >= limit) {
     buckets.set(key, recent);
-    return { ok: false, retryAfter: Math.ceil((windowMs - (now - recent[0])) / 1000) };
+    const oldest = recent[0] ?? now;
+    return { ok: false, retryAfter: Math.ceil((windowMs - (now - oldest)) / 1000) };
   }
 
   recent.push(now);
