@@ -483,7 +483,7 @@ ${knowledgeText}
           conversationId: conversation.id,
         },
         orderBy: {
-          createdAt: "asc",
+          createdAt: "desc",
         },
         take: 20,
         select: {
@@ -491,6 +491,9 @@ ${knowledgeText}
           content: true,
         },
       });
+
+    // Prisma returns newest first; restore chronological order for the model.
+    history.reverse();
 
     /*
      * 14. Construction des messages OpenAI
