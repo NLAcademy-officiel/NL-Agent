@@ -245,6 +245,7 @@ model Usage {
 }
 
 enum UserRole {
+  PLATFORM_ADMIN
   OWNER
   ADMIN
   MEMBER
