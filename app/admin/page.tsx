@@ -27,8 +27,31 @@ if (!session) {
 redirect("/auth/login");
 }
 
-// Seul un administrateur de la plateforme peut accéder aux données globales
-if (session.role !== "PLATFORM_ADMIN") {
+// Seul un administrateur de la plateforme peut accéder aux données globales :
+// - le rôle PLATFORM_ADMIN, ou
+// - un compte existant dont l'e-mail figure dans PLATFORM_ADMIN_EMAILS
+//   (liste séparée par des virgules, définie dans Vercel).
+let isPlatformAdmin = session.role === "PLATFORM_ADMIN";
+
+if (!isPlatformAdmin) {
+const allowList = (process.env.PLATFORM_ADMIN_EMAILS ?? "")
+.split(",")
+.map((email) => email.trim().toLowerCase())
+.filter(Boolean);
+
+if (allowList.length > 0) {
+const account = await prisma.user.findUnique({
+where: { id: session.userId },
+select: { email: true },
+});
+
+isPlatformAdmin = Boolean(
+account && allowList.includes(account.email.toLowerCase())
+);
+}
+}
+
+if (!isPlatformAdmin) {
 redirect("/dashboard");
 }
 
