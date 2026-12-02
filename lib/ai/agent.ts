@@ -41,12 +41,19 @@ type AgentForPrompt = {
   systemPrompt: string | null;
 };
 
-export async function buildSystemPrompt(agent: AgentForPrompt) {
-  const knowledge = await prisma.agentKnowledge.findMany({
-    where: { agentId: agent.id },
+export async function getAgentKnowledge(agentId: string) {
+  return prisma.agentKnowledge.findMany({
+    where: { agentId },
     orderBy: { createdAt: "asc" },
     select: { title: true, content: true },
   });
+}
+
+export async function buildSystemPrompt(
+  agent: AgentForPrompt,
+  preloadedKnowledge?: { title: string; content: string }[]
+) {
+  const knowledge = preloadedKnowledge ?? (await getAgentKnowledge(agent.id));
 
   const knowledgeText =
     knowledge.length > 0

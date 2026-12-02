@@ -8,15 +8,20 @@ import {
   AI_TEMPERATURE,
   MAX_MESSAGE_LENGTH,
   buildSystemPrompt,
+  getAgentKnowledge,
   getRecentHistory,
 } from "@/lib/ai/agent";
+import { fallbackReply } from "@/lib/ai/fallback";
 import { rateLimit } from "@/lib/security/rate-limit";
 
-const openai = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY,
-  timeout: 60_000,
-  maxRetries: 1,
-});
+/* Sans clé OpenAI, l'agent répond quand même grâce au mode de secours. */
+const openai = process.env.OPENAI_API_KEY
+  ? new OpenAI({
+      apiKey: process.env.OPENAI_API_KEY,
+      timeout: 60_000,
+      maxRetries: 1,
+    })
+  : null;
 
 /**
  * POST /api/agent/chat
@@ -32,13 +37,6 @@ export async function POST(request: Request) {
 
     if (!session) {
       return NextResponse.json({ error: "Non authentifié." }, { status: 401 });
-    }
-
-    if (!process.env.OPENAI_API_KEY) {
-      return NextResponse.json(
-        { error: "Le service IA n'est pas correctement configuré." },
-        { status: 500 }
-      );
     }
 
     const limit = rateLimit(`agent-chat:${session.userId}`, 30, 60_000);
@@ -152,19 +150,30 @@ export async function POST(request: Request) {
       },
     });
 
-    const [systemPrompt, history] = await Promise.all([
-      buildSystemPrompt(agent),
-      getRecentHistory(conversation.id),
-    ]);
-
+    const knowledge = await getAgentKnowledge(agent.id);
     const conversationId = conversation.id;
 
-    const stream = await openai.chat.completions.create({
-      model: AI_MODEL,
-      temperature: AI_TEMPERATURE,
-      stream: true,
-      messages: [{ role: "system", content: systemPrompt }, ...history],
-    });
+    let stream: AsyncIterable<{
+      choices: { delta?: { content?: string | null } }[];
+    }> | null = null;
+
+    if (openai) {
+      try {
+        const [systemPrompt, history] = await Promise.all([
+          buildSystemPrompt(agent, knowledge),
+          getRecentHistory(conversation.id),
+        ]);
+
+        stream = await openai.chat.completions.create({
+          model: AI_MODEL,
+          temperature: AI_TEMPERATURE,
+          stream: true,
+          messages: [{ role: "system", content: systemPrompt }, ...history],
+        });
+      } catch (error) {
+        console.error("OpenAI unavailable, using fallback:", error);
+      }
+    }
 
     const encoder = new TextEncoder();
     let fullReply = "";
@@ -172,6 +181,10 @@ export async function POST(request: Request) {
     const readable = new ReadableStream({
       async start(controller) {
         try {
+          if (!stream) {
+            throw new Error("OpenAI indisponible");
+          }
+
           for await (const chunk of stream) {
             const delta = chunk.choices[0]?.delta?.content ?? "";
 
@@ -184,7 +197,7 @@ export async function POST(request: Request) {
           console.error("Agent chat stream error:", error);
 
           if (!fullReply) {
-            fullReply = "Désolé, une erreur est survenue. Veuillez réessayer.";
+            fullReply = fallbackReply(message, { agentName: agent.name, knowledge });
             controller.enqueue(encoder.encode(fullReply));
           }
         } finally {
@@ -223,6 +236,7 @@ export async function POST(request: Request) {
         "Cache-Control": "no-store",
         "X-Accel-Buffering": "no",
         "X-Conversation-Id": conversationId,
+        "X-NL-Mode": stream ? "ai" : "fallback",
       },
     });
   } catch (error) {

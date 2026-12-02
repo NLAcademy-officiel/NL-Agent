@@ -3,7 +3,6 @@
 import {
   FormEvent,
   KeyboardEvent,
-  ReactNode,
   useCallback,
   useEffect,
   useRef,
@@ -11,6 +10,8 @@ import {
 } from "react";
 
 import { DashboardTopbar } from "@/components/dashboard/topbar";
+import { FormattedText } from "@/components/chat/formatted-text";
+import { Logo } from "@/components/chat/logo";
 
 type ApiMessage = {
   id: string;
@@ -50,71 +51,11 @@ const SUGGESTIONS = [
 ];
 
 /* =========================================================
-   Rendu texte simplifié : gras, listes, retours à la ligne
-   ========================================================= */
-
-function renderInline(text: string): ReactNode[] {
-  return text.split(/(\*\*[^*]+\*\*)/g).map((part, index) =>
-    part.startsWith("**") && part.endsWith("**") && part.length > 4 ? (
-      <strong key={index} className="font-semibold text-white">
-        {part.slice(2, -2)}
-      </strong>
-    ) : (
-      <span key={index}>{part}</span>
-    )
-  );
-}
-
-function FormattedText({ content }: { content: string }) {
-  const blocks = content.split(/\n{2,}/);
-
-  return (
-    <div className="space-y-3">
-      {blocks.map((block, blockIndex) => {
-        const lines = block.split("\n");
-        const isBullets = lines.every((l) => /^\s*[-*•]\s+/.test(l));
-        const isNumbered = lines.every((l) => /^\s*\d+[.)]\s+/.test(l));
-
-        if (isBullets) {
-          return (
-            <ul key={blockIndex} className="list-disc space-y-1 pl-5">
-              {lines.map((l, i) => (
-                <li key={i}>{renderInline(l.replace(/^\s*[-*•]\s+/, ""))}</li>
-              ))}
-            </ul>
-          );
-        }
-
-        if (isNumbered) {
-          return (
-            <ol key={blockIndex} className="list-decimal space-y-1 pl-5">
-              {lines.map((l, i) => (
-                <li key={i}>{renderInline(l.replace(/^\s*\d+[.)]\s+/, ""))}</li>
-              ))}
-            </ol>
-          );
-        }
-
-        return (
-          <p key={blockIndex} className="whitespace-pre-wrap">
-            {renderInline(block)}
-          </p>
-        );
-      })}
-    </div>
-  );
-}
-
-/* =========================================================
    Petits éléments d'interface
    ========================================================= */
 
 function Avatar() {
-  return (
-    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-brand-500 text-[11px] font-bold text-white shadow-soft">
-      NL
-    </div>
-  );
+  return <Logo size={32} className="h-8 w-8 shrink-0" />;
 }
 
 function TypingDots() {
@@ -459,9 +400,7 @@ export default function ConversationsPage() {
           <div ref={scrollRef} className="flex-1 overflow-y-auto">
             {messages.length === 0 ? (
               <div className="mx-auto flex h-full max-w-2xl flex-col items-center justify-center px-6 text-center">
-                <div className="flex h-14 w-14 items-center justify-center rounded-full bg-brand-500 text-lg font-bold text-white shadow-soft">
-                  NL
-                </div>
+                <Logo size={96} className="h-24 w-24" />
                 <h2 className="mt-5 text-2xl font-semibold text-white">
                   Comment puis-je vous aider ?
                 </h2>

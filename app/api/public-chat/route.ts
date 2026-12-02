@@ -7,15 +7,20 @@ import {
   AI_TEMPERATURE,
   MAX_MESSAGE_LENGTH,
   buildSystemPrompt,
+  getAgentKnowledge,
   getRecentHistory,
 } from "@/lib/ai/agent";
+import { fallbackReply } from "@/lib/ai/fallback";
 import { clientIp, rateLimit } from "@/lib/security/rate-limit";
 
-const openai = new OpenAI({
-  apiKey: process.env.OPENAI_API_KEY,
-  timeout: 30_000,
-  maxRetries: 1,
-});
+/* Sans clé OpenAI, l'agent répond quand même grâce au mode de secours. */
+const openai = process.env.OPENAI_API_KEY
+  ? new OpenAI({
+      apiKey: process.env.OPENAI_API_KEY,
+      timeout: 30_000,
+      maxRetries: 1,
+    })
+  : null;
 
 /*
  * Le widget est intégré sur les sites des clients : l'API doit accepter
@@ -46,11 +51,6 @@ function cleanString(value: unknown, max = 200): string {
 
 export async function POST(request: Request) {
   try {
-    if (!process.env.OPENAI_API_KEY) {
-      console.error("OPENAI_API_KEY is not configured.");
-      return json({ error: "Le service IA n'est pas correctement configuré." }, 500);
-    }
-
     /* 1. Limite de requêtes : 20 messages / minute / IP */
     const limit = rateLimit(`public-chat:${clientIp(request)}`, 20, 60_000);
 
@@ -232,22 +232,34 @@ export async function POST(request: Request) {
       },
     });
 
-    /* 9. Appel OpenAI avec l'historique récent */
-    const [systemPrompt, history] = await Promise.all([
-      buildSystemPrompt(agent),
-      getRecentHistory(conversation.id),
-    ]);
+    /* 9. Réponse : OpenAI si disponible, sinon mode de secours */
+    const knowledge = await getAgentKnowledge(agent.id);
 
-    const completion = await openai.chat.completions.create({
-      model: AI_MODEL,
-      temperature: AI_TEMPERATURE,
-      messages: [{ role: "system", content: systemPrompt }, ...history],
-    });
+    let reply: string | null = null;
+    let mode: "ai" | "fallback" = "ai";
 
-    const reply = completion.choices[0]?.message?.content?.trim();
+    if (openai) {
+      try {
+        const [systemPrompt, history] = await Promise.all([
+          buildSystemPrompt(agent, knowledge),
+          getRecentHistory(conversation.id),
+        ]);
+
+        const completion = await openai.chat.completions.create({
+          model: AI_MODEL,
+          temperature: AI_TEMPERATURE,
+          messages: [{ role: "system", content: systemPrompt }, ...history],
+        });
+
+        reply = completion.choices[0]?.message?.content?.trim() || null;
+      } catch (error) {
+        console.error("OpenAI unavailable, using fallback:", error);
+      }
+    }
 
     if (!reply) {
-      return json({ error: "L'agent n'a pas pu générer de réponse." }, 500);
+      mode = "fallback";
+      reply = fallbackReply(message, { agentName: agent.name, knowledge });
     }
 
     /* 10. Enregistrement de la réponse */
@@ -258,7 +270,7 @@ export async function POST(request: Request) {
         type: "TEXT",
         senderType: "AGENT",
         content: reply,
-        metadata: { source: "public_chat", model: AI_MODEL },
+        metadata: { source: "public_chat", mode, ...(mode === "ai" ? { model: AI_MODEL } : {}) },
       },
     });
 
@@ -273,6 +285,7 @@ export async function POST(request: Request) {
       contactId: contact.id,
       leadId: lead.id,
       agent: { id: agent.id, name: agent.name },
+      mode,
       reply,
     });
   } catch (error) {

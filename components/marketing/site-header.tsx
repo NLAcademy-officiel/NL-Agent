@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { Logo } from "@/components/chat/logo";
 import { useState } from "react";
 import { Button } from "@/components/ui/button";
 
@@ -17,9 +18,7 @@ export function SiteHeader() {
     <header className="sticky top-0 z-50 border-b border-line bg-ink/85 backdrop-blur-md">
       <div className="mx-auto flex max-w-6xl items-center justify-between px-6 py-4">
         <Link href="/" className="flex items-center gap-2 text-base font-semibold">
-          <span className="flex h-8 w-8 items-center justify-center rounded-lg bg-brand-500 text-sm font-bold text-white">
-            NL
-          </span>
+          <Logo size={32} className="h-8 w-8" />
           NL Agent
         </Link>
 
