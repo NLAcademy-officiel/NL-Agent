@@ -124,3 +124,35 @@ Modèle économique envisagé : accès gratuit avec quota limité pour découvri
 ## Limites de cet audit initial
 
 Cet audit est statique et partiel. Il ne constitue pas une certification de sécurité. Les variables Vercel, les journaux détaillés, la base PostgreSQL, les dépendances transitives, l'ensemble des composants et tous les handlers doivent encore être inspectés. Les mesures de protection configurées au niveau de Vercel ou d'un proxy doivent être vérifiées avant de qualifier un risque d'absence de protection.
+
+
+## Récupération du mot de passe — implémentation initiale
+
+Sur la branche `feature/nl-agent-evolution`, les éléments suivants ont été ajoutés :
+
+- Lien « Mot de passe oublié ? » sur la page de connexion.
+- Pages `/auth/forgot-password` et `/auth/reset-password`.
+- Routes POST `/api/auth/forgot-password` et `/api/auth/reset-password`.
+- Jeton aléatoire de 256 bits, stocké sous forme de SHA-256, expiration de 30 minutes et usage unique.
+- Réponse générique à la demande afin de limiter l'énumération des comptes.
+- Modèle Prisma `PasswordResetToken`, lié à l'utilisateur avec suppression en cascade.
+
+### Configuration nécessaire avant utilisation
+
+Configurer dans l'environnement Vercel Preview (et ultérieurement Production après validation) :
+
+- `APP_URL` : URL exacte de l'environnement ciblé (URL Preview pour Preview, domaine officiel pour Production).
+- `RESEND_API_KEY` : clé API Resend, conservée exclusivement côté serveur.
+- `RESEND_FROM_EMAIL` : adresse d'expédition vérifiée auprès de Resend.
+
+Le modèle Prisma doit être appliqué à la base de données de l'environnement de preview avant le test. **Ne pas appliquer de migration ni lancer `prisma db push` sur la base de production pour cette étape.** Le script de build actuel exécute encore `prisma db push`; vérifier la configuration Vercel et la séparation des bases Preview/Production avant tout déploiement de branche.
+
+### Contrôles encore requis avant de déclarer la fonctionnalité prête
+
+- Ajouter une limitation de débit distribuée sur les demandes de récupération et les tentatives de validation.
+- Ajouter une protection contre les abus de l'envoi d'e-mails et un nettoyage périodique des jetons expirés.
+- Révoquer les sessions existantes après changement du mot de passe (non implémenté dans cette première version).
+- Exécuter typecheck, lint, tests API et test réel de réception e-mail en Preview.
+- Confirmer le fonctionnement du fournisseur d'e-mail et l'authenticité du domaine expéditeur.
+
+**Statut : code ajouté sur la branche de travail ; fonctionnalité non encore validée en environnement, non déclarée opérationnelle et non fusionnée dans `main`.**
