@@ -62,32 +62,48 @@ export async function POST(request: Request) {
 
     /*
      * 4. Vérification d'un abonnement existant
+     *
+     * Un essai gratuit n'est accordé qu'une seule fois par organisation :
+     * on regarde donc tous les abonnements, quel que soit leur statut.
      */
-    const existingSubscription =
+    const previousSubscription =
       await prisma.chariowSubscription.findFirst({
         where: {
           organizationId: session.organizationId,
-          status: {
-            in: ["TRIAL", "ACTIVE"],
-          },
         },
         orderBy: {
           createdAt: "desc",
         },
       });
 
-    if (existingSubscription) {
-      return NextResponse.json({
-        success: true,
-        alreadySubscribed: true,
-        subscription: {
-          id: existingSubscription.id,
-          planName: existingSubscription.planName,
-          status: existingSubscription.status,
-          startedAt: existingSubscription.startedAt,
-          expiresAt: existingSubscription.expiresAt,
+    if (previousSubscription) {
+      const stillActive =
+        (previousSubscription.status === "TRIAL" ||
+          previousSubscription.status === "ACTIVE") &&
+        (!previousSubscription.expiresAt ||
+          previousSubscription.expiresAt > new Date());
+
+      if (stillActive) {
+        return NextResponse.json({
+          success: true,
+          alreadySubscribed: true,
+          subscription: {
+            id: previousSubscription.id,
+            planName: previousSubscription.planName,
+            status: previousSubscription.status,
+            startedAt: previousSubscription.startedAt,
+            expiresAt: previousSubscription.expiresAt,
+          },
+        });
+      }
+
+      return NextResponse.json(
+        {
+          error:
+            "Votre essai gratuit a déjà été utilisé. Choisissez un abonnement pour continuer.",
         },
-      });
+        { status: 403 }
+      );
     }
 
     /*

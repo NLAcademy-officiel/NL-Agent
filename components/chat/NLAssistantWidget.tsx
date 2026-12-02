@@ -10,7 +10,31 @@ content: string;
 
 const STORAGE_KEY = "nl_agent_public_conversation_id";
 
-export default function NLAssistantWidget() {
+type NLAssistantWidgetProps = {
+/** Identifiant public du widget (canal WEBSITE). Par défaut : NEXT_PUBLIC_NL_WIDGET_ID. */
+widgetId?: string;
+};
+
+const VISITOR_KEY = "nl_agent_visitor";
+
+function getVisitorId() {
+try {
+let id = window.localStorage.getItem(VISITOR_KEY);
+
+if (!id) {
+id = `v_${Math.random().toString(36).slice(2)}${Date.now().toString(36)}`;
+window.localStorage.setItem(VISITOR_KEY, id);
+}
+
+return id;
+} catch {
+return undefined;
+}
+}
+
+export default function NLAssistantWidget({
+widgetId = process.env.NEXT_PUBLIC_NL_WIDGET_ID,
+}: NLAssistantWidgetProps) {
 const [open, setOpen] = useState(false);
 const [message, setMessage] = useState("");
 const [sending, setSending] = useState(false);
@@ -75,6 +99,12 @@ if (!trimmedMessage || sending) {
 return;
 }
 
+if (!widgetId) {
+console.error(
+"NL Assistant : widgetId manquant (NEXT_PUBLIC_NL_WIDGET_ID)."
+);
+}
+
 const temporaryMessage: Message = {
 id: `${Date.now()}-user`,
 role: "user",
@@ -98,8 +128,10 @@ headers: {
 "Content-Type": "application/json",
 },
 body: JSON.stringify({
+widgetId,
 message: trimmedMessage,
 conversationId,
+visitorId: getVisitorId(),
 }),
 }
 );

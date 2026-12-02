@@ -21,7 +21,36 @@ const apiBaseUrl =
 script.getAttribute("data-api-url") ||
 new URL(script.src).origin;
 
-let conversationId = null;
+const CONVERSATION_KEY = "nl_agent_conversation_" + widgetId;
+const VISITOR_KEY = "nl_agent_visitor";
+
+function readStorage(key) {
+try {
+return window.localStorage.getItem(key);
+} catch (e) {
+return null;
+}
+}
+
+function writeStorage(key, value) {
+try {
+window.localStorage.setItem(key, value);
+} catch (e) {
+/* stockage indisponible */
+}
+}
+
+let visitorId = readStorage(VISITOR_KEY);
+
+if (!visitorId) {
+visitorId =
+"v_" +
+Math.random().toString(36).slice(2) +
+Date.now().toString(36);
+writeStorage(VISITOR_KEY, visitorId);
+}
+
+let conversationId = readStorage(CONVERSATION_KEY);
 let isOpen = false;
 
 /* =========================================================
@@ -622,12 +651,6 @@ transparent 35%
 #f7f9fb;
 }
 
-.nl-agent-message,
-.nl-agent-message * {
-color: #00A8FF !important;
-}
-
-
 .nl-agent-message {
 margin-bottom: 11px;
 
@@ -866,6 +889,8 @@ aria-label="Fermer NL Assistant"
 class="nl-agent-input"
 type="text"
 placeholder="Écrivez votre message..."
+maxlength="2000"
+aria-label="Votre message"
 autocomplete="off"
 />
 
@@ -1027,6 +1052,12 @@ input.value = "";
 
 sendButton.disabled = true;
 
+let typingEl = document.createElement("div");
+typingEl.className = "nl-agent-message bot";
+typingEl.textContent = "NL Assistant écrit…";
+messagesEl.appendChild(typingEl);
+messagesEl.scrollTop = messagesEl.scrollHeight;
+
 try {
 const response =
 await fetch(
@@ -1043,7 +1074,8 @@ headers: {
 body: JSON.stringify({
 widgetId,
 message,
-conversationId
+conversationId,
+visitorId
 })
 }
 );
@@ -1062,6 +1094,15 @@ conversationId =
 data.conversationId ||
 conversationId;
 
+if (conversationId) {
+writeStorage(CONVERSATION_KEY, conversationId);
+}
+
+if (typingEl) {
+typingEl.remove();
+typingEl = null;
+}
+
 addMessage(
 data.reply ||
 "Je n'ai pas pu générer de réponse.",
@@ -1072,6 +1113,11 @@ console.error(
 "NL Agent Widget error:",
 error
 );
+
+if (typingEl) {
+typingEl.remove();
+typingEl = null;
+}
 
 addMessage(
 "Désolé, une erreur est survenue. Veuillez réessayer plus tard.",
