@@ -93,6 +93,14 @@ Modèle économique envisagé : accès gratuit avec quota limité pour découvri
 19. Observabilité : coût par conversation, tokens, latence, erreurs et taux de réussite.
 20. Tests de charge, sauvegardes et procédures de restauration.
 
+## Administrateur initial désigné
+
+- Adresse désignée par le propriétaire du projet : `melchiorfogue@gmail.com`.
+- Rôle cible : `PLATFORM_ADMIN`.
+- Cette adresse ne doit pas être promue automatiquement sur la seule base d'une inscription ou d'une valeur e-mail fournie par le navigateur.
+- Procédure requise : confirmer que le compte existe et que son propriétaire contrôle bien cette boîte, puis promouvoir le compte via une opération serveur authentifiée ou une migration/commande d'administration contrôlée. Ne jamais exposer de secret de bootstrap dans le client.
+- Tant que cette opération n'est pas réalisée et vérifiée, l'accès à l'administration globale n'est pas considéré comme configuré.
+
 ## Plan d'exécution proposé
 
 1. Terminer l'inventaire des routes, composants, middleware, dépendances et workflows CI.
