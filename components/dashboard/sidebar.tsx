@@ -32,7 +32,7 @@ label: "Abonnement",
 },
 {
 href: "/dashboard/parametres",
-label: "Parametres",
+label: "Paramètres",
 },
 ];
 
@@ -53,7 +53,7 @@ aria-label="Ouvrir le menu"
 aria-expanded={open}
 className="fixed right-4 top-4 z-[60] flex h-11 w-11 items-center justify-center rounded-xl border border-line bg-surface text-lg text-white shadow-lg transition hover:bg-white/10 md:hidden"
 >
-MENU
+☰
 </button>
 
 {open && (
@@ -89,7 +89,7 @@ onClick={closeMenu}
 aria-label="Fermer le menu"
 className="flex h-9 w-9 items-center justify-center rounded-lg text-lg text-white/70 transition hover:bg-white/10 hover:text-white"
 >
-X
+✕
 </button>
 </div>
 
@@ -106,8 +106,8 @@ key={item.href}
 href={item.href}
 onClick={closeMenu}
 className={cn(
-"rounded-xl px-4 py-3 text-sm text-white/70 transition-colors hover:bg-white/5 hover:text-white",
-active && "bg-brand-500/15 text-brand-300"
+"rounded-lg px-3 py-2.5 text-sm text-white/70 transition-colors hover:bg-white/5 hover:text-white",
+active && "bg-white/10 text-white"
 )}
 >
 {item.label}
@@ -137,6 +137,16 @@ NL Agent
 </span>
 </div>
 
+<div className="px-4 pt-4">
+<Link
+href="/dashboard/conversations"
+className="flex items-center gap-2 rounded-xl border border-white/10 px-3 py-2.5 text-sm font-medium text-white transition-colors hover:bg-white/5"
+>
+<span className="text-lg leading-none">+</span>
+Tester mon agent
+</Link>
+</div>
+
 <nav className="flex flex-col gap-1 p-4">
 {NAV.map((item) => {
 const active =
@@ -150,7 +160,7 @@ key={item.href}
 href={item.href}
 className={cn(
 "rounded-lg px-3 py-2 text-sm text-white/60 transition-colors hover:bg-white/5 hover:text-white",
-active && "bg-brand-500/15 text-brand-300"
+active && "bg-white/10 text-white"
 )}
 >
 {item.label}

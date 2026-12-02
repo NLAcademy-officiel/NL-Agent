@@ -40,10 +40,10 @@ export default function ResetPasswordPage() {
   }
 
   return (
-    <Card>
-      <div className="mb-6">
-        <h1 className="text-xl font-semibold text-white">Créer un nouveau mot de passe</h1>
-        <p className="mt-1 text-sm text-white/60">Choisissez un mot de passe de 10 caractères minimum.</p>
+    <Card className="border-0 bg-transparent p-0 shadow-none">
+      <div className="mb-8 text-center">
+        <h1 className="text-2xl font-semibold tracking-tight text-white">Créer un nouveau mot de passe</h1>
+        <p className="mt-2 text-sm text-white/50">Choisissez un mot de passe de 10 caractères minimum.</p>
       </div>
       <form onSubmit={handleSubmit} className="space-y-5">
         <div>

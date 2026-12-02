@@ -50,13 +50,13 @@ export default function RegisterPage() {
   }
 
   return (
-    <Card>
-      <div className="mb-6">
-        <h1 className="text-xl font-semibold text-white">
+    <Card className="border-0 bg-transparent p-0 shadow-none">
+      <div className="mb-8 text-center">
+        <h1 className="text-2xl font-semibold tracking-tight text-white">
           Créer un compte
         </h1>
 
-        <p className="mt-1 text-sm text-white/60">
+        <p className="mt-2 text-sm text-white/50">
           Créez votre espace NL Agent pour votre entreprise.
         </p>
       </div>
