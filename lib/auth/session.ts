@@ -13,7 +13,7 @@ const SESSION_COOKIE = "nl_agent_session";
 export type SessionPayload = {
 userId: string;
 organizationId: string;
-role: "OWNER" | "ADMIN" | "MEMBER";
+role: "PLATFORM_ADMIN" | "OWNER" | "ADMIN" | "MEMBER";
 };
 
 export async function createSession(payload: SessionPayload) {
@@ -35,7 +35,7 @@ const { payload } = await jwtVerify(token, secretKey);
 return {
 userId: String(payload.userId),
 organizationId: String(payload.organizationId),
-role: payload.role as "OWNER" | "ADMIN" | "MEMBER",
+role: payload.role as "PLATFORM_ADMIN" | "OWNER" | "ADMIN" | "MEMBER",
 };
 } catch (error) {
 console.error("Session verification error:", error);

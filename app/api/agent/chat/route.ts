@@ -1,369 +1,236 @@
 import { NextResponse } from "next/server";
 import OpenAI from "openai";
-import { cookies } from "next/headers";
 
 import { prisma } from "@/lib/database/prisma";
-import { getSession } from "@/lib/auth/session";
-
-const SESSION_COOKIE = "nl_agent_session";
+import { getAuthenticatedSession } from "@/lib/auth/guard";
+import {
+  AI_MODEL,
+  AI_TEMPERATURE,
+  MAX_MESSAGE_LENGTH,
+  buildSystemPrompt,
+  getRecentHistory,
+} from "@/lib/ai/agent";
+import { rateLimit } from "@/lib/security/rate-limit";
 
 const openai = new OpenAI({
-apiKey: process.env.OPENAI_API_KEY,
+  apiKey: process.env.OPENAI_API_KEY,
+  timeout: 60_000,
+  maxRetries: 1,
 });
 
-async function getAuthenticatedSession() {
-const cookieStore = cookies();
-const token = cookieStore.get(SESSION_COOKIE)?.value;
-
-if (!token) {
-return null;
-}
-
-return getSession();
-}
-
+/**
+ * POST /api/agent/chat
+ *
+ * Chat du tableau de bord. La réponse est envoyée en streaming (texte brut)
+ * pour un affichage progressif, comme ChatGPT / Claude.
+ * L'identifiant de la conversation est renvoyé dans l'en-tête
+ * `X-Conversation-Id`.
+ */
 export async function POST(request: Request) {
-try {
-/*
-* 1. Vérification de la session
-*/
-const session = await getAuthenticatedSession();
+  try {
+    const session = await getAuthenticatedSession();
 
-if (!session) {
-return NextResponse.json(
-{
-error: "Non authentifié.",
-},
-{ status: 401 }
-);
-}
+    if (!session) {
+      return NextResponse.json({ error: "Non authentifié." }, { status: 401 });
+    }
 
-/*
-* 2. Lecture du message
-*/
-const body = await request.json();
-const message = String(body.message ?? "").trim();
+    if (!process.env.OPENAI_API_KEY) {
+      return NextResponse.json(
+        { error: "Le service IA n'est pas correctement configuré." },
+        { status: 500 }
+      );
+    }
 
-if (!message) {
-return NextResponse.json(
-{
-error: "Le message est obligatoire.",
-},
-{ status: 400 }
-);
-}
+    const limit = rateLimit(`agent-chat:${session.userId}`, 30, 60_000);
 
-/*
-* 3. Récupération de l'agent
-*/
-const agent = await prisma.agent.findFirst({
-where: {
-organizationId: session.organizationId,
-status: "ACTIVE",
-},
-orderBy: {
-createdAt: "asc",
-},
-});
+    if (!limit.ok) {
+      return NextResponse.json(
+        { error: "Trop de messages. Réessayez dans quelques instants." },
+        { status: 429, headers: { "Retry-After": String(limit.retryAfter) } }
+      );
+    }
 
-if (!agent) {
-return NextResponse.json(
-{
-error: "Aucun agent actif n'est configuré.",
-},
-{ status: 404 }
-);
-}
+    let body: Record<string, unknown>;
 
-/*
-* 4. Récupération ou création du contact
-*/
-const visitorId =
-typeof body.visitorId === "string" && body.visitorId.trim()
-? body.visitorId.trim()
-: `dashboard-${session.userId}`;
+    try {
+      body = await request.json();
+    } catch {
+      return NextResponse.json({ error: "Requête invalide." }, { status: 400 });
+    }
 
-let contact = await prisma.contact.findFirst({
-where: {
-organizationId: session.organizationId,
-visitorId,
-},
-});
+    const message = String(body.message ?? "").trim();
 
-if (!contact) {
-contact = await prisma.contact.create({
-data: {
-organizationId: session.organizationId,
-visitorId,
-name: "Visiteur",
-},
-});
-}
+    if (!message) {
+      return NextResponse.json({ error: "Le message est obligatoire." }, { status: 400 });
+    }
 
-/*
-* 5. Récupération ou création du canal
-*/
-let channel = await prisma.channel.findFirst({
-where: {
-organizationId: session.organizationId,
-type: "WEBSITE",
-},
-orderBy: {
-createdAt: "asc",
-},
-});
+    if (message.length > MAX_MESSAGE_LENGTH) {
+      return NextResponse.json(
+        { error: `Le message ne doit pas dépasser ${MAX_MESSAGE_LENGTH} caractères.` },
+        { status: 400 }
+      );
+    }
 
-if (!channel) {
-channel = await prisma.channel.create({
-data: {
-organizationId: session.organizationId,
-type: "WEBSITE",
-name: "Dashboard Chat",
-isActive: true,
-},
-});
-}
+    const agent = await prisma.agent.findFirst({
+      where: { organizationId: session.organizationId, status: "ACTIVE" },
+      orderBy: { createdAt: "asc" },
+    });
 
-/*
-* 6. Récupération ou création de la conversation
-*/
-let conversation = await prisma.conversation.findFirst({
-where: {
-organizationId: session.organizationId,
-contactId: contact.id,
-channelId: channel.id,
-status: {
-in: ["OPEN", "PENDING"],
-},
-},
-orderBy: {
-updatedAt: "desc",
-},
-});
+    if (!agent) {
+      return NextResponse.json(
+        { error: "Aucun agent actif n'est configuré." },
+        { status: 404 }
+      );
+    }
 
-if (!conversation) {
-conversation = await prisma.conversation.create({
-data: {
-organizationId: session.organizationId,
-agentId: agent.id,
-channelId: channel.id,
-contactId: contact.id,
-status: "OPEN",
-},
-});
-} else if (conversation.agentId !== agent.id) {
-conversation = await prisma.conversation.update({
-where: {
-id: conversation.id,
-},
-data: {
-agentId: agent.id,
-updatedAt: new Date(),
-},
-});
-}
+    /* Contact du testeur (propre à l'utilisateur connecté) */
+    const visitorId = `dashboard-${session.userId}`;
 
-/*
-* 7. Enregistrement du message entrant
-*/
-await prisma.message.create({
-data: {
-conversationId: conversation.id,
-direction: "INBOUND",
-type: "TEXT",
-senderType: "CONTACT",
-content: message,
-},
-});
+    let contact = await prisma.contact.findFirst({
+      where: { organizationId: session.organizationId, visitorId },
+    });
 
-/*
-* 8. Récupération des connaissances
-*/
-const knowledge = await prisma.agentKnowledge.findMany({
-where: {
-agentId: agent.id,
-},
-orderBy: {
-createdAt: "asc",
-},
-select: {
-title: true,
-content: true,
-},
-});
+    if (!contact) {
+      contact = await prisma.contact.create({
+        data: {
+          organizationId: session.organizationId,
+          visitorId,
+          name: "Test dashboard",
+        },
+      });
+    }
 
-const knowledgeText =
-knowledge.length > 0
-? knowledge
-.map(
-(item) =>
-`### ${item.title}\n${item.content}`
-)
-.join("\n\n")
-: "Aucune connaissance supplémentaire n'a été fournie.";
+    let channel = await prisma.channel.findFirst({
+      where: { organizationId: session.organizationId, type: "WEBSITE" },
+      orderBy: { createdAt: "asc" },
+    });
 
-/*
-* 9. Instructions de base de l'agent
-*/
-const defaultInstructions = `
-Tu es un assistant IA professionnel.
+    if (!channel) {
+      channel = await prisma.channel.create({
+        data: {
+          organizationId: session.organizationId,
+          type: "WEBSITE",
+          name: "Dashboard Chat",
+          isActive: true,
+        },
+      });
+    }
 
-Tu dois répondre de manière claire, utile, naturelle et professionnelle.
+    /* Conversation : celle demandée si elle appartient au testeur, sinon nouvelle */
+    const requestedId = typeof body.conversationId === "string" ? body.conversationId : "";
 
-Tu communiques en français et en anglais.
+    let conversation = requestedId
+      ? await prisma.conversation.findFirst({
+          where: {
+            id: requestedId,
+            organizationId: session.organizationId,
+            contactId: contact.id,
+          },
+        })
+      : null;
 
-RÈGLE DE LANGUE :
-- Si le prospect écrit en français, réponds en français.
-- Si le prospect écrit en anglais, réponds en anglais.
-- Si le prospect mélange les deux langues, utilise principalement la langue dominante du message.
-- Ne change pas de langue sans raison.
+    if (!conversation) {
+      conversation = await prisma.conversation.create({
+        data: {
+          organizationId: session.organizationId,
+          agentId: agent.id,
+          channelId: channel.id,
+          contactId: contact.id,
+          status: "OPEN",
+        },
+      });
+    }
 
-RÈGLE DE CONNAISSANCE :
-- Utilise en priorité les informations fournies dans la base de connaissances.
-- Ne fabrique jamais un prix, une date, une adresse, une formation ou une information qui n'est pas connue.
-- Si une information importante manque, indique-le clairement et propose au prospect de contacter l'entreprise.
+    await prisma.message.create({
+      data: {
+        conversationId: conversation.id,
+        direction: "INBOUND",
+        type: "TEXT",
+        senderType: "CONTACT",
+        content: message,
+        metadata: { source: "dashboard" },
+      },
+    });
 
-STYLE :
-- Sois professionnel.
-- Sois chaleureux.
-- Réponds de manière concise mais suffisamment détaillée.
-- Évite les réponses trop longues lorsque la question est simple.
-`;
+    const [systemPrompt, history] = await Promise.all([
+      buildSystemPrompt(agent),
+      getRecentHistory(conversation.id),
+    ]);
 
-const systemInstructions = `
-${defaultInstructions}
+    const conversationId = conversation.id;
 
-IDENTITÉ DE L'AGENT :
-Nom : ${agent.name}
+    const stream = await openai.chat.completions.create({
+      model: AI_MODEL,
+      temperature: AI_TEMPERATURE,
+      stream: true,
+      messages: [{ role: "system", content: systemPrompt }, ...history],
+    });
 
-Description :
-${agent.description || "Assistant intelligent de l'entreprise."}
+    const encoder = new TextEncoder();
+    let fullReply = "";
 
-INSTRUCTIONS PERSONNALISÉES DE L'ENTREPRISE :
-${agent.systemPrompt || "Aucune instruction supplémentaire."}
+    const readable = new ReadableStream({
+      async start(controller) {
+        try {
+          for await (const chunk of stream) {
+            const delta = chunk.choices[0]?.delta?.content ?? "";
 
-BASE DE CONNAISSANCES :
-${knowledgeText}
-`;
+            if (delta) {
+              fullReply += delta;
+              controller.enqueue(encoder.encode(delta));
+            }
+          }
+        } catch (error) {
+          console.error("Agent chat stream error:", error);
 
-/*
-* 10. Récupération de l'historique
-*/
-const history = await prisma.message.findMany({
-where: {
-conversationId: conversation.id,
-},
-orderBy: {
-createdAt: "asc",
-},
-take: 20,
-select: {
-direction: true,
-content: true,
-},
-});
+          if (!fullReply) {
+            fullReply = "Désolé, une erreur est survenue. Veuillez réessayer.";
+            controller.enqueue(encoder.encode(fullReply));
+          }
+        } finally {
+          const reply = fullReply.trim();
 
-const chatMessages = [
-{
-role: "system" as const,
-content: systemInstructions,
-},
-...history
-.filter(
-(
-item
-): item is {
-direction: "INBOUND" | "OUTBOUND";
-content: string;
-} => Boolean(item.content)
-)
-.map((item) => ({
-role:
-item.direction === "INBOUND"
-? ("user" as const)
-: ("assistant" as const),
-content: item.content,
-})),
-];
+          if (reply) {
+            try {
+              await prisma.message.create({
+                data: {
+                  conversationId,
+                  direction: "OUTBOUND",
+                  type: "TEXT",
+                  senderType: "AGENT",
+                  content: reply,
+                  metadata: { source: "dashboard", model: AI_MODEL },
+                },
+              });
 
-/*
-* 11. Appel OpenAI
-*
-* Cette partie ne sera exécutée que lorsqu'une requête
-* POST utilisera réellement cette route.
-*/
-const completion =
-await openai.chat.completions.create({
-model: "gpt-4o-mini",
-temperature: 0.3,
-messages: chatMessages,
-});
+              await prisma.conversation.update({
+                where: { id: conversationId },
+                data: { updatedAt: new Date() },
+              });
+            } catch (error) {
+              console.error("Agent chat save error:", error);
+            }
+          }
 
-/*
-* 12. Récupération de la réponse
-*/
-const reply =
-completion.choices[0]?.message?.content?.trim();
+          controller.close();
+        }
+      },
+    });
 
-if (!reply) {
-return NextResponse.json(
-{
-error: "L'agent n'a pas pu générer de réponse.",
-},
-{ status: 500 }
-);
-}
+    return new Response(readable, {
+      headers: {
+        "Content-Type": "text/plain; charset=utf-8",
+        "Cache-Control": "no-store",
+        "X-Accel-Buffering": "no",
+        "X-Conversation-Id": conversationId,
+      },
+    });
+  } catch (error) {
+    console.error("Agent chat error:", error);
 
-/*
-* 13. Enregistrement de la réponse de l'agent
-*/
-await prisma.message.create({
-data: {
-conversationId: conversation.id,
-direction: "OUTBOUND",
-type: "TEXT",
-senderType: "AGENT",
-content: reply,
-metadata: {
-model: "gpt-4o-mini",
-},
-},
-});
-
-/*
-* 14. Mise à jour de la conversation
-*/
-await prisma.conversation.update({
-where: {
-id: conversation.id,
-},
-data: {
-updatedAt: new Date(),
-},
-});
-
-/*
-* 15. Retour au frontend
-*/
-return NextResponse.json({
-success: true,
-conversationId: conversation.id,
-agent: {
-id: agent.id,
-name: agent.name,
-},
-reply,
-language: "auto",
-});
-} catch (error) {
-console.error("Agent chat error:", error);
-
-return NextResponse.json(
-{
-error:
-"Une erreur est survenue lors de la génération de la réponse.",
-},
-{ status: 500 }
-);
-}
+    return NextResponse.json(
+      { error: "Une erreur est survenue lors de la génération de la réponse." },
+      { status: 500 }
+    );
+  }
 }

@@ -52,11 +52,11 @@ export default function LoginPage() {
   }
 
   return (
-    <Card>
-      <div className="mb-6">
-        <h1 className="text-xl font-semibold text-white">Connexion</h1>
+    <Card className="border-0 bg-transparent p-0 shadow-none">
+      <div className="mb-8 text-center">
+        <h1 className="text-2xl font-semibold tracking-tight text-white">Connexion</h1>
 
-        <p className="mt-1 text-sm text-white/60">
+        <p className="mt-2 text-sm text-white/50">
           Connectez-vous à votre espace NL Agent.
         </p>
       </div>
@@ -77,7 +77,10 @@ export default function LoginPage() {
         </div>
 
         <div>
-          <Label htmlFor="password">Mot de passe</Label>
+          <div className="mb-2 flex items-center justify-between">
+            <Label htmlFor="password">Mot de passe</Label>
+            <Link href="/auth/forgot-password" className="text-xs text-brand-400 hover:text-brand-300">Mot de passe oublié ?</Link>
+          </div>
 
           <Input
             id="password"
