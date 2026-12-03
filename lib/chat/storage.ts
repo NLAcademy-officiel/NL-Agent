@@ -16,6 +16,8 @@ export type ChatMessage = {
   content: string;
   /** Réponse du mode simplifié (OpenAI indisponible). */
   simplified?: boolean;
+  /** Avis de l'utilisateur sur la réponse (👍 / 👎), conservé sur l'appareil. */
+  feedback?: "up" | "down";
   attachments?: Attachment[];
 };
 
@@ -78,6 +80,7 @@ function cleanMessages(value: unknown): ChatMessage[] {
       role: m.role,
       content: m.content,
       simplified: m.simplified,
+      feedback: m.feedback === "up" || m.feedback === "down" ? m.feedback : undefined,
       attachments: Array.isArray(m.attachments)
         ? m.attachments
             .filter((a) => a && typeof a.name === "string")

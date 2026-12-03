@@ -285,7 +285,7 @@ export default function AgentKnowledgePage() {
                   onChange={(event) =>
                     setTitle(event.target.value)
                   }
-                  placeholder="Exemple : Formations NLAcademy"
+                  placeholder="Exemple : Formations NL Agent"
                   maxLength={200}
                   required
                 />

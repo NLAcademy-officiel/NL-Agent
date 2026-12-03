@@ -38,3 +38,100 @@ body {
 ::-webkit-scrollbar-track {
   background: transparent;
 }
+
+/* --- Animations du chat ------------------------------------------- */
+
+/* Trois points bleus qui tournent pendant la réflexion. */
+@keyframes nl-orbit {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* Petite vibration du logo quand la réponse arrive. */
+@keyframes nl-shake {
+  0%,
+  100% {
+    transform: translateX(0) scale(1);
+  }
+  15% {
+    transform: translateX(-2.5px) scale(1.12);
+  }
+  30% {
+    transform: translateX(2.5px) scale(1.12);
+  }
+  45% {
+    transform: translateX(-2px) scale(1.06);
+  }
+  60% {
+    transform: translateX(2px) scale(1.06);
+  }
+  75% {
+    transform: translateX(-1px) scale(1.02);
+  }
+}
+
+@keyframes nl-rise {
+  from {
+    opacity: 0;
+    transform: translateY(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes nl-ring {
+  0% {
+    transform: scale(0.85);
+    opacity: 0.55;
+  }
+  100% {
+    transform: scale(1.5);
+    opacity: 0;
+  }
+}
+
+@keyframes nl-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.06);
+  }
+}
+
+.nl-orbit {
+  animation: nl-orbit 1.1s linear infinite;
+}
+
+.nl-shake {
+  animation: nl-shake 0.5s ease-in-out;
+}
+
+.nl-rise {
+  animation: nl-rise 0.35s ease-out;
+}
+
+.nl-ring {
+  animation: nl-ring 1.6s ease-out infinite;
+}
+
+.nl-breathe {
+  animation: nl-breathe 1.4s ease-in-out infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .nl-shake,
+  .nl-rise,
+  .nl-ring,
+  .nl-breathe {
+    animation: none;
+  }
+
+  .nl-orbit {
+    animation-duration: 2.4s;
+  }
+}
