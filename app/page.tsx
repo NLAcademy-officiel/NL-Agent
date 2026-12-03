@@ -1,4 +1,4 @@
-import PublicChat from "@/components/chat/PublicChat";
+import ChatApp from "@/components/chat/ChatApp";
 import { getAuthenticatedSession } from "@/lib/auth/guard";
 
 export const dynamic = "force-dynamic";
@@ -10,5 +10,5 @@ export const dynamic = "force-dynamic";
 export default async function HomePage() {
   const session = await getAuthenticatedSession();
 
-  return <PublicChat loggedIn={Boolean(session)} />;
+  return <ChatApp loggedIn={Boolean(session)} />;
 }
