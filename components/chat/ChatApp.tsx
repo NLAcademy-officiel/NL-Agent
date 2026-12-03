@@ -144,6 +144,10 @@ function AttachmentChip({
   );
 }
 
+type PayloadAttachment =
+  | { kind: "image"; name: string; dataUrl: string }
+  | { kind: "text"; name: string; text: string };
+
 /** Prépare l'historique envoyé à l'API : 4 images récentes au maximum. */
 function buildPayload(history: ChatMessage[]) {
   let imageBudget = MAX_ATTACHMENTS;
@@ -152,15 +156,15 @@ function buildPayload(history: ChatMessage[]) {
     .slice(-20)
     .reverse()
     .map((m) => {
-      const attachments = (m.attachments ?? []).flatMap((a) => {
+      const attachments = (m.attachments ?? []).flatMap<PayloadAttachment>((a) => {
         if (a.kind === "image" && a.dataUrl) {
           if (imageBudget <= 0) return [];
           imageBudget -= 1;
-          return [{ kind: "image" as const, name: a.name, dataUrl: a.dataUrl }];
+          return [{ kind: "image", name: a.name, dataUrl: a.dataUrl }];
         }
 
         if (a.kind === "text" && a.text) {
-          return [{ kind: "text" as const, name: a.name, text: a.text }];
+          return [{ kind: "text", name: a.name, text: a.text }];
         }
 
         return [];
