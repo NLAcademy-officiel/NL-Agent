@@ -44,6 +44,7 @@ model Organization {
   agents              Agent[]
   channels            Channel[]
   subscriptions       ChariowSubscription[]
+  sasPayPayments      SasPayPayment[]
   contacts            Contact[]
   conversations       Conversation[]
   leads               Lead[]
@@ -241,6 +242,43 @@ model ChariowSubscription {
   @@index([organizationId])
   @@index([externalId])
   @@index([status])
+}
+
+/// Paiement d'abonnement via SasPay. Une ligne est créée côté serveur AVANT la
+/// redirection du client : `reference` relie le paiement à l'organisation et à
+/// l'offre. `transactionId` (unique) garantit qu'une transaction n'active qu'une fois.
+model SasPayPayment {
+  id                   String              @id @default(cuid())
+  reference            String              @unique
+  organizationId       String
+  planName             String
+  amount               Int
+  currency             String              @default("XOF")
+  status               SasPayPaymentStatus @default(PENDING)
+  checkoutSessionId    String?             @unique
+  checkoutSlug         String?
+  checkoutUrl          String?
+  transactionId        String?             @unique
+  transactionReference String?
+  chargedAmount        String?
+  subscriptionId       String?
+  paidAt               DateTime?
+  sessionExpiresAt     DateTime?
+  metadata             Json?
+  createdAt            DateTime            @default(now())
+  updatedAt            DateTime            @updatedAt
+  organization         Organization        @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@index([organizationId])
+  @@index([status, createdAt])
+}
+
+enum SasPayPaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  EXPIRED
+  REJECTED
 }
 
 model Usage {

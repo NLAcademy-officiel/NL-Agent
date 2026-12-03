@@ -3,6 +3,7 @@
 import Link from "next/link";
 import type { ComponentType } from "react";
 
+import { Logo } from "@/components/chat/logo";
 import {
   IconBook,
   IconCard,
@@ -17,11 +18,28 @@ type Connector = {
   description: string;
   status: "active" | "account" | "soon";
   icon: ComponentType<{ className?: string }>;
+  /** Pastille de marque affichée à la place de l'icône (logo fourni par le projet). */
+  brand?: "nl-agent" | "nlacademy-learn";
   href?: string;
   action?: "code";
 };
 
 const CONNECTORS: Connector[] = [
+  {
+    name: "NL Agent",
+    description: "Votre assistant commercial IA : conversations, prospects et base de connaissances.",
+    status: "active",
+    icon: IconGlobe,
+    brand: "nl-agent",
+  },
+  {
+    name: "NLAcademy Learn",
+    description:
+      "Connectez votre application NLAcademy Learn à NL Agent. Cette connexion n'est pas encore disponible.",
+    status: "soon",
+    icon: IconBook,
+    brand: "nlacademy-learn",
+  },
   {
     name: "Photos et fichiers",
     description: "Joignez des photos et des fichiers texte (TXT, CSV, JSON, code) à vos messages.",
@@ -50,8 +68,8 @@ const CONNECTORS: Connector[] = [
     href: "/dashboard/leads",
   },
   {
-    name: "Paiements Chariow",
-    description: "Abonnement et facturation de votre espace NL Agent.",
+    name: "Abonnement et paiements",
+    description: "Abonnement mensuel de votre espace NL Agent, payé via SasPay.",
     status: "account",
     icon: IconCard,
     href: "/dashboard/abonnement",
@@ -99,7 +117,13 @@ export function ConnectorsView({
               >
                 <div className="flex items-start justify-between gap-3">
                   <span className="flex h-11 w-11 items-center justify-center rounded-xl bg-white/5 text-white/80">
-                    <Icon className="h-5 w-5" />
+                    {connector.brand === "nl-agent" ? (
+                      <Logo size={28} />
+                    ) : connector.brand === "nlacademy-learn" ? (
+                      <span className="text-sm font-bold tracking-tight text-brand-300">NL</span>
+                    ) : (
+                      <Icon className="h-5 w-5" />
+                    )}
                   </span>
                   <span className={`rounded-full px-2.5 py-1 text-xs font-medium ${status.className}`}>
                     {status.text}
