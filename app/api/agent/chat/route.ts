@@ -4,6 +4,11 @@ import OpenAI from "openai";
 import { prisma } from "@/lib/database/prisma";
 import { getAuthenticatedSession } from "@/lib/auth/guard";
 import {
+  SUBSCRIPTION_REQUIRED_MESSAGE,
+  getOrganizationAccess,
+  isBillingBypassUser,
+} from "@/lib/billing/organization-access";
+import {
   AI_MODEL,
   AI_TEMPERATURE,
   MAX_MESSAGE_LENGTH,
@@ -46,6 +51,18 @@ export async function POST(request: Request) {
         { error: "Trop de messages. Réessayez dans quelques instants." },
         { status: 429, headers: { "Retry-After": String(limit.retryAfter) } }
       );
+    }
+
+    // Contrôle d'abonnement côté serveur (jamais d'après un statut envoyé par le navigateur).
+    if (!(await isBillingBypassUser(session))) {
+      const access = await getOrganizationAccess(session.organizationId);
+
+      if (!access.allowed) {
+        return NextResponse.json(
+          { error: SUBSCRIPTION_REQUIRED_MESSAGE, code: "SUBSCRIPTION_REQUIRED", reason: access.reason },
+          { status: 402 }
+        );
+      }
     }
 
     let body: Record<string, unknown>;

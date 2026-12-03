@@ -3,6 +3,7 @@ import { cookies } from "next/headers";
 
 import { prisma } from "@/lib/database/prisma";
 import { getSession } from "@/lib/auth/session";
+import { getOrganizationAccess } from "@/lib/billing/organization-access";
 
 const SESSION_COOKIE = "nl_agent_session";
 
@@ -44,17 +45,27 @@ createdAt: "desc",
 },
 });
 
+const access = await getOrganizationAccess(session.organizationId);
+const accessPayload = {
+allowed: access.allowed,
+reason: access.reason,
+planName: access.planName,
+expiresAt: access.expiresAt,
+};
+
 if (!subscription) {
 return NextResponse.json({
 authenticated: true,
 hasSubscription: false,
 subscription: null,
+access: accessPayload,
 });
 }
 
 return NextResponse.json({
 authenticated: true,
 hasSubscription: true,
+access: accessPayload,
 subscription: {
 id: subscription.id,
 organizationId: subscription.organizationId,

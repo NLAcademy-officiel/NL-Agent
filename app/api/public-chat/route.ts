@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import OpenAI from "openai";
 
 import { prisma } from "@/lib/database/prisma";
+import { getOrganizationAccess } from "@/lib/billing/organization-access";
 import {
   AI_MODEL,
   AI_TEMPERATURE,
@@ -106,6 +107,20 @@ export async function POST(request: Request) {
     }
 
     const organization = channel.organization;
+
+    /* 3b. Abonnement de l'organisation (les visiteurs ne voient jamais de message de facturation) */
+    const access = await getOrganizationAccess(organization.id);
+
+    if (!access.allowed) {
+      return json(
+        {
+          reply:
+            "Cet assistant est momentanément indisponible. Merci de réessayer plus tard ou de contacter directement l'entreprise.",
+          mode: "unavailable",
+        },
+        200
+      );
+    }
 
     /* 4. Agent actif */
     const agent = await prisma.agent.findFirst({
