@@ -295,16 +295,16 @@ export default function LeadDetailPage() {
     }
 
     const subject = encodeURIComponent(
-      "NLAcademy — Votre demande"
+      "NL Agent — Votre demande"
     );
 
     const body = encodeURIComponent(
       `Bonjour ${lead?.contact.name || ""},
 
-Nous revenons vers vous concernant votre demande auprès de NLAcademy.
+Nous revenons vers vous concernant votre demande auprès de NL Agent.
 
 Cordialement,
-NLAcademy`
+NL Agent`
     );
 
     window.location.href = `mailto:${email}?subject=${subject}&body=${body}`;

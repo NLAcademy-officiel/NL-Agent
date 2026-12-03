@@ -130,8 +130,8 @@ function publicReply(text: string, english: boolean) {
 
   if (has(text, ["humain", "conseiller", "contact", "contacter", "support", "assistance", "human", "agent humain"])) {
     return english
-      ? "For personal help, contact the NLAcademy team at support@nlacademyci.site."
-      : "Pour une aide personnalisée, contactez l'équipe NLAcademy à support@nlacademyci.site.";
+      ? "For personal help, contact the NL Agent team at support@nlacademyci.site."
+      : "Pour une aide personnalisée, contactez l'équipe NL Agent à support@nlacademyci.site.";
   }
 
   if (has(text, ["nl agent", "nlagent", "qui es tu", "qui etes vous", "c est quoi", "presente", "presentation", "what is", "who are you", "fonctionne", "marche", "how does"])) {

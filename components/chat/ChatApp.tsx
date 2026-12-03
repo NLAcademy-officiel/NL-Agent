@@ -20,22 +20,29 @@ import {
   IconChat,
   IconClose,
   IconCode,
+  IconDashboard,
   IconFile,
   IconFolder,
+  IconHome,
   IconImage,
   IconMenu,
   IconPaperclip,
   IconPlug,
   IconPlus,
   IconTrash,
+  IconWave,
 } from "@/components/chat/icons";
 import { Logo } from "@/components/chat/logo";
+import { MessageActions } from "@/components/chat/MessageActions";
+import { ProfileMenu, type SessionUser } from "@/components/chat/ProfileMenu";
 import { ProjectsView } from "@/components/chat/ProjectsView";
+import { VoiceMode } from "@/components/chat/VoiceMode";
 import {
   ACCEPT_ATTRIBUTE,
   MAX_ATTACHMENTS,
   processFile,
 } from "@/lib/chat/attachments";
+import { speak, stopSpeaking, unlockSpeech, vibrate } from "@/lib/chat/speech";
 import {
   loadConversations,
   loadProjects,
@@ -63,41 +70,23 @@ const SUGGESTIONS = [
 /* Petits composants                                                   */
 /* ------------------------------------------------------------------ */
 
-function TypingDots() {
+/** Trois points bleus qui tournent en cercle pendant que NL Agent réfléchit. */
+function ThinkingOrbit() {
   return (
-    <div className="flex h-7 items-center gap-1" aria-label="NL Agent écrit">
-      {[0, 1, 2].map((i) => (
-        <span
-          key={i}
-          className="h-2 w-2 animate-bounce rounded-full bg-brand-400/70"
-          style={{ animationDelay: `${i * 0.15}s` }}
-        />
-      ))}
+    <div role="status" aria-label="NL Agent réfléchit" className="relative h-9 w-9">
+      <div className="nl-orbit absolute inset-0">
+        {[0, 120, 240].map((angle, index) => (
+          <span
+            key={angle}
+            className="absolute left-1/2 top-1/2 -ml-[5px] -mt-[5px] h-2.5 w-2.5 rounded-full bg-brand-400"
+            style={{
+              transform: `rotate(${angle}deg) translateY(-12px)`,
+              opacity: 1 - index * 0.3,
+            }}
+          />
+        ))}
+      </div>
     </div>
-  );
-}
-
-function CopyButton({ text }: { text: string }) {
-  const [copied, setCopied] = useState(false);
-
-  async function copy() {
-    try {
-      await navigator.clipboard.writeText(text);
-      setCopied(true);
-      setTimeout(() => setCopied(false), 1500);
-    } catch {
-      /* presse-papiers indisponible */
-    }
-  }
-
-  return (
-    <button
-      type="button"
-      onClick={copy}
-      className="rounded-md px-2 py-1 text-xs text-white/40 transition hover:bg-white/5 hover:text-white"
-    >
-      {copied ? "Copié ✓" : "Copier"}
-    </button>
   );
 }
 
@@ -183,7 +172,13 @@ function buildPayload(history: ChatMessage[]) {
 /* Application                                                         */
 /* ------------------------------------------------------------------ */
 
-export default function ChatApp({ loggedIn }: { loggedIn: boolean }) {
+export default function ChatApp({
+  loggedIn,
+  user = null,
+}: {
+  loggedIn: boolean;
+  user?: SessionUser | null;
+}) {
   const [view, setView] = useState<View>("chat");
   const [conversations, setConversations] = useState<Conversation[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
@@ -200,12 +195,18 @@ export default function ChatApp({ loggedIn }: { loggedIn: boolean }) {
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [menuOpen, setMenuOpen] = useState(false);
   const [dragging, setDragging] = useState(false);
+  const [voiceOpen, setVoiceOpen] = useState(false);
+  const [speakingId, setSpeakingId] = useState<string | null>(null);
+  const [arrivedId, setArrivedId] = useState<string | null>(null);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
   const photoInputRef = useRef<HTMLInputElement | null>(null);
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const abortRef = useRef<AbortController | null>(null);
+  const sendRef = useRef<(text: string, options?: { voice?: boolean }) => Promise<string>>(
+    async () => ""
+  );
 
   const active = conversations.find((c) => c.id === activeId) ?? null;
   const messages = active?.messages ?? [];
@@ -305,10 +306,10 @@ export default function ChatApp({ loggedIn }: { loggedIn: boolean }) {
   /* ---------------------------------------------------------------- */
 
   const send = useCallback(
-    async (text: string) => {
+    async (text: string, options: { voice?: boolean } = {}): Promise<string> => {
       const content = text.trim();
 
-      if ((!content && pending.length === 0) || sending || processing) return;
+      if ((!content && pending.length === 0) || sending || processing) return "";
 
       setError("");
       setInput("");
@@ -357,12 +358,17 @@ export default function ChatApp({ loggedIn }: { loggedIn: boolean }) {
 
       const controller = new AbortController();
       abortRef.current = controller;
+      let reply = "";
 
       try {
         const response = await fetch("/api/chat", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ messages: buildPayload(history), instructions }),
+          body: JSON.stringify({
+            messages: buildPayload(history),
+            instructions,
+            voice: options.voice === true,
+          }),
           signal: controller.signal,
         });
 
@@ -382,7 +388,7 @@ export default function ChatApp({ loggedIn }: { loggedIn: boolean }) {
         const simplified = response.headers.get("X-NL-Mode") === "fallback";
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
-        let reply = "";
+        let arrived = false;
 
         while (true) {
           const { done, value } = await reader.read();
@@ -390,6 +396,14 @@ export default function ChatApp({ loggedIn }: { loggedIn: boolean }) {
 
           reply += decoder.decode(value, { stream: true });
           patchAssistant({ content: reply, simplified });
+
+          // La réponse commence : petite vibration du téléphone et du logo.
+          if (!arrived && reply) {
+            arrived = true;
+            vibrate(18);
+            setArrivedId(assistantId);
+            setTimeout(() => setArrivedId((current) => (current === assistantId ? null : current)), 700);
+          }
         }
       } catch (err) {
         if ((err as Error).name !== "AbortError") {
@@ -411,9 +425,47 @@ export default function ChatApp({ loggedIn }: { loggedIn: boolean }) {
         setSending(false);
         abortRef.current = null;
       }
+
+      return reply;
     },
     [pending, sending, processing, activeId, conversations, activeProjectId, projects]
   );
+
+  sendRef.current = send;
+
+  /* ---------------------------------------------------------------- */
+  /* Audio et avis                                                     */
+  /* ---------------------------------------------------------------- */
+
+  function toggleSpeak(message: ChatMessage) {
+    if (speakingId === message.id) {
+      stopSpeaking();
+      setSpeakingId(null);
+      return;
+    }
+
+    setSpeakingId(message.id);
+    speak(message.content, () => setSpeakingId((current) => (current === message.id ? null : current)));
+  }
+
+  function setFeedback(messageId: string, value: "up" | "down" | undefined) {
+    setConversations((current) =>
+      current.map((c) => ({
+        ...c,
+        messages: c.messages.map((m) => (m.id === messageId ? { ...m, feedback: value } : m)),
+      }))
+    );
+  }
+
+  function openVoice() {
+    unlockSpeech();
+    stopSpeaking();
+    setSpeakingId(null);
+    setMenuOpen(false);
+    setVoiceOpen(true);
+  }
+
+  useEffect(() => () => stopSpeaking(), []);
 
   /* ---------------------------------------------------------------- */
   /* Navigation                                                        */
@@ -428,6 +480,8 @@ export default function ChatApp({ loggedIn }: { loggedIn: boolean }) {
 
   function newChat(projectId: string | null = null) {
     abortRef.current?.abort();
+    stopSpeaking();
+    setSpeakingId(null);
     setActiveId(null);
     setActiveProjectId(projectId);
     resetComposer();
@@ -438,6 +492,8 @@ export default function ChatApp({ loggedIn }: { loggedIn: boolean }) {
 
   function openConversation(id: string) {
     abortRef.current?.abort();
+    stopSpeaking();
+    setSpeakingId(null);
     setActiveId(id);
     resetComposer();
     setView("chat");
@@ -520,7 +576,7 @@ export default function ChatApp({ loggedIn }: { loggedIn: boolean }) {
           currentProject ? `Écrire dans « ${currentProject.name} »…` : "Posez votre question à NL Agent..."
         }
         aria-label="Votre message"
-        className="max-h-[200px] min-h-[44px] w-full resize-none bg-transparent px-2 py-2 text-[16px] leading-6 text-white outline-none placeholder:text-white/30"
+        className="max-h-[200px] min-h-[44px] w-full resize-none bg-transparent px-2 py-2 font-chat text-[18px] leading-6 text-white outline-none placeholder:text-white/30"
       />
 
       <div className="flex items-center justify-between pt-1">
@@ -590,25 +646,39 @@ export default function ChatApp({ loggedIn }: { loggedIn: boolean }) {
           />
         </div>
 
-        {sending ? (
-          <button
-            type="button"
-            onClick={() => abortRef.current?.abort()}
-            aria-label="Arrêter la réponse"
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-ink transition hover:bg-white/80"
-          >
-            <span className="h-3 w-3 rounded-sm bg-ink" />
-          </button>
-        ) : (
-          <button
-            type="submit"
-            disabled={!canSend}
-            aria-label="Envoyer"
-            className="flex h-10 w-10 items-center justify-center rounded-full bg-brand-500 text-white transition hover:bg-brand-600 disabled:cursor-not-allowed disabled:opacity-30"
-          >
-            <IconArrowUp className="h-5 w-5" />
-          </button>
-        )}
+        <div className="flex items-center gap-1.5">
+          {!sending && (
+            <button
+              type="button"
+              onClick={openVoice}
+              aria-label="Mode vocal"
+              title="Mode vocal"
+              className="flex h-10 w-10 items-center justify-center rounded-full text-white/60 transition hover:bg-white/10 hover:text-white"
+            >
+              <IconWave className="h-5 w-5" />
+            </button>
+          )}
+
+          {sending ? (
+            <button
+              type="button"
+              onClick={() => abortRef.current?.abort()}
+              aria-label="Arrêter la réponse"
+              className="flex h-10 w-10 items-center justify-center rounded-full bg-white text-ink transition hover:bg-white/80"
+            >
+              <span className="h-3 w-3 rounded-sm bg-ink" />
+            </button>
+          ) : (
+            <button
+              type="submit"
+              disabled={!canSend}
+              aria-label="Envoyer"
+              className="flex h-10 w-10 items-center justify-center rounded-full bg-brand-500 text-white transition hover:bg-brand-600 disabled:cursor-not-allowed disabled:opacity-30"
+            >
+              <IconArrowUp className="h-5 w-5" />
+            </button>
+          )}
+        </div>
       </div>
     </form>
   );
@@ -630,7 +700,12 @@ export default function ChatApp({ loggedIn }: { loggedIn: boolean }) {
       }`}
     >
       <div className="flex h-16 shrink-0 items-center justify-between px-4">
-        <button type="button" onClick={() => newChat()} className="flex items-center gap-2.5">
+        <button
+          type="button"
+          onClick={() => newChat()}
+          aria-label="Retour à l'accueil"
+          className="flex items-center gap-2.5"
+        >
           <Logo size={34} className="h-[34px] w-[34px]" />
           <span className="text-[17px] font-semibold tracking-tight text-white">NL Agent</span>
         </button>
@@ -658,6 +733,20 @@ export default function ChatApp({ loggedIn }: { loggedIn: boolean }) {
         </button>
 
         <nav className="mt-1 space-y-0.5">
+          <button
+            type="button"
+            onClick={() => newChat()}
+            aria-current={view === "chat" && !started ? "page" : undefined}
+            className={`flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[15px] transition ${
+              view === "chat" && !started
+                ? "bg-white/[0.07] text-white"
+                : "text-white/70 hover:bg-white/5 hover:text-white"
+            }`}
+          >
+            <IconHome className="h-5 w-5" />
+            Accueil
+          </button>
+
           {navItems.map((item) => {
             const Icon = item.icon;
             const isActive = view === item.id;
@@ -677,6 +766,16 @@ export default function ChatApp({ loggedIn }: { loggedIn: boolean }) {
               </button>
             );
           })}
+
+          {loggedIn && (
+            <Link
+              href="/dashboard"
+              className="flex w-full items-center gap-3 rounded-xl px-3 py-2.5 text-[15px] text-white/70 transition hover:bg-white/5 hover:text-white"
+            >
+              <IconDashboard className="h-5 w-5" />
+              Mon espace
+            </Link>
+          )}
         </nav>
       </div>
 
@@ -732,34 +831,12 @@ export default function ChatApp({ loggedIn }: { loggedIn: boolean }) {
         </div>
       </div>
 
-      <div className="shrink-0 space-y-2 border-t border-white/5 p-3">
-        {loggedIn ? (
-          <Link
-            href="/dashboard"
-            className="flex items-center justify-center rounded-xl bg-brand-500 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-brand-600"
-          >
-            Mon espace
-          </Link>
-        ) : (
-          <>
-            <Link
-              href="/auth/register"
-              className="flex items-center justify-center rounded-xl bg-brand-500 px-4 py-2.5 text-sm font-medium text-white transition hover:bg-brand-600"
-            >
-              Créer un compte
-            </Link>
-            <Link
-              href="/auth/login"
-              className="flex items-center justify-center rounded-xl px-4 py-2.5 text-sm text-white/80 transition hover:bg-white/5 hover:text-white"
-            >
-              Se connecter
-            </Link>
-          </>
-        )}
+      <div className="shrink-0 border-t border-white/5 p-3">
+        <ProfileMenu loggedIn={loggedIn} user={user} />
 
         <Link
           href="/presentation"
-          className="block px-2 pt-1 text-center text-xs text-white/35 transition hover:text-white/70"
+          className="mt-1 block px-2 pt-1 text-center text-xs text-white/35 transition hover:text-white/70"
         >
           Découvrir NL Agent
         </Link>
@@ -864,7 +941,7 @@ export default function ChatApp({ loggedIn }: { loggedIn: boolean }) {
                     )}
 
                     {item.content && (
-                      <div className="max-w-[85%] whitespace-pre-wrap rounded-3xl bg-white/[0.07] px-5 py-3 text-[16px] leading-7 text-white">
+                      <div className="max-w-[85%] whitespace-pre-wrap rounded-3xl bg-white/[0.07] px-5 py-3 font-chat text-[18px] leading-7 text-white">
                         {item.content}
                       </div>
                     )}
@@ -872,18 +949,31 @@ export default function ChatApp({ loggedIn }: { loggedIn: boolean }) {
                 );
               }
 
+              const streaming = sending && isLast;
+
               return (
-                <div key={item.id} className="group flex gap-3">
-                  <Logo size={32} className="mt-0.5 h-8 w-8 shrink-0" />
+                <div key={item.id} className="flex gap-3">
+                  <Logo
+                    size={32}
+                    className={`mt-0.5 h-8 w-8 shrink-0 ${arrivedId === item.id ? "nl-shake" : ""}`}
+                  />
 
-                  <div className="min-w-0 flex-1 pt-1 text-[16px] leading-7 text-white/85">
-                    {item.content ? <FormattedText content={item.content} /> : <TypingDots />}
+                  <div
+                    className={`min-w-0 flex-1 pt-1 font-chat text-[18px] leading-7 text-white/90 ${
+                      arrivedId === item.id ? "nl-rise" : ""
+                    }`}
+                  >
+                    {item.content ? <FormattedText content={item.content} /> : <ThinkingOrbit />}
 
-                    {item.content && !(sending && isLast) && (
-                      <div className="mt-1 flex items-center gap-2 opacity-0 transition focus-within:opacity-100 group-hover:opacity-100">
-                        <CopyButton text={item.content} />
-                        {item.simplified && <span className="text-xs text-white/30">Mode simplifié</span>}
-                      </div>
+                    {item.content && !streaming && (
+                      <MessageActions
+                        text={item.content}
+                        feedback={item.feedback}
+                        speaking={speakingId === item.id}
+                        simplified={item.simplified}
+                        onSpeak={() => toggleSpeak(item)}
+                        onFeedback={(value) => setFeedback(item.id, value)}
+                      />
                     )}
                   </div>
                 </div>
@@ -925,6 +1015,13 @@ export default function ChatApp({ loggedIn }: { loggedIn: boolean }) {
       onDrop={onDrop}
     >
       {sidebar}
+
+      {voiceOpen && (
+        <VoiceMode
+          onClose={() => setVoiceOpen(false)}
+          onSend={(text) => sendRef.current(text, { voice: true })}
+        />
+      )}
 
       {sidebarOpen && (
         <button

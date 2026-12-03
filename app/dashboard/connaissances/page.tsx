@@ -283,7 +283,7 @@ export default function KnowledgePage() {
 
           <p className="mt-2 max-w-2xl text-sm text-white/60">
             Ajoutez et gérez les informations que votre
-            agent IA doit connaître sur NLAcademy.
+            agent IA doit connaître sur NL Agent.
           </p>
         </div>
 
@@ -312,7 +312,7 @@ export default function KnowledgePage() {
               <CardDescription>
                 {editingId
                   ? "Modifiez les informations sélectionnées."
-                  : "Donnez à votre agent des informations fiables sur NLAcademy."}
+                  : "Donnez à votre agent des informations fiables sur NL Agent."}
               </CardDescription>
             </CardHeader>
 
@@ -332,7 +332,7 @@ export default function KnowledgePage() {
                     onChange={(event) =>
                       setTitle(event.target.value)
                     }
-                    placeholder="Exemple : Présentation de NLAcademy"
+                    placeholder="Exemple : Présentation de NL Agent"
                     maxLength={200}
                     required
                   />
@@ -418,7 +418,7 @@ export default function KnowledgePage() {
 
                   <p className="mt-2 text-sm text-white/40">
                     Ajoutez les premières informations
-                    de NLAcademy.
+                    de NL Agent.
                   </p>
                 </div>
               ) : (
