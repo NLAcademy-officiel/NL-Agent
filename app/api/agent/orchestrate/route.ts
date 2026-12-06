@@ -93,7 +93,8 @@ export async function POST(request: Request) {
       orderBy: { createdAt: "asc" },
       take: 12,
     });
-    if (agents.length === 0) {
+    const primaryAgent = agents[0];
+    if (!primaryAgent) {
       return NextResponse.json({ error: "Aucun agent actif dans cette organisation." }, { status: 409 });
     }
 
@@ -120,7 +121,7 @@ export async function POST(request: Request) {
     const conversation = await prisma.conversation.create({
       data: {
         organizationId: session.organizationId,
-        agentId: agents[0].id,
+        agentId: primaryAgent.id,
         channelId: channel.id,
         contactId: contact.id,
         status: "OPEN",
