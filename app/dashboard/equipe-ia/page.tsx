@@ -3,27 +3,48 @@
 import { useEffect, useState } from "react";
 import { DashboardTopbar } from "@/components/dashboard/topbar";
 
-type Agent = { id: string; name: string; title: string; department: string; mission: string; status: string };
-type Result = { assignedAgent: { id: string; name: string; department: string }; answer: string; requiresHumanApproval: boolean };
+type Agent = { id: string; name: string; title: string; department: string; mission: string; status: string; operational: boolean };
+type Mission = {
+  id: string; requestedAgentId: string; assignedAgentId: string;
+  assignedAgentName: string; department: string; task: string;
+  answer: string | null; status: string; executionMode: string;
+  errorMessage: string | null; requiresHumanApproval: boolean; createdAt: string;
+};
+type Result = { missionId: string; assignedAgent: { id: string; name: string; department: string }; answer: string; requiresHumanApproval: boolean };
+
+function statusLabel(status: string) {
+  if (status === "COMPLETED") return "Terminée";
+  if (status === "FAILED") return "Échec";
+  if (status === "PENDING") return "En cours";
+  return status;
+}
 
 export default function InternalTeamPage() {
   const [agents, setAgents] = useState<Agent[]>([]);
+  const [missions, setMissions] = useState<Mission[]>([]);
+  const [totalMissions, setTotalMissions] = useState(0);
   const [agentId, setAgentId] = useState("director");
   const [task, setTask] = useState("");
   const [result, setResult] = useState<Result | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState("");
   const [aiConfigured, setAiConfigured] = useState(false);
+  const [loadingHistory, setLoadingHistory] = useState(true);
+
+  async function refreshData() {
+    const response = await fetch("/api/internal/team", { cache: "no-store" });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "Accès impossible.");
+    setAgents(data.agents || []);
+    setMissions(data.missions || []);
+    setTotalMissions(data.totalMissions || 0);
+    setAiConfigured(Boolean(data.aiConfigured));
+  }
 
   useEffect(() => {
-    fetch("/api/internal/team")
-      .then(async (response) => {
-        const data = await response.json();
-        if (!response.ok) throw new Error(data.error || "Accès impossible.");
-        setAgents(data.agents || []);
-        setAiConfigured(Boolean(data.aiConfigured));
-      })
-      .catch((cause) => setError(cause instanceof Error ? cause.message : "Erreur de chargement."));
+    refreshData()
+      .catch((cause) => setError(cause instanceof Error ? cause.message : "Erreur de chargement."))
+      .finally(() => setLoadingHistory(false));
   }, []);
 
   async function runTask(event: React.FormEvent<HTMLFormElement>) {
@@ -36,8 +57,10 @@ export default function InternalTeamPage() {
         body: JSON.stringify({ agentId, task })
       });
       const data = await response.json();
+      await refreshData();
       if (!response.ok) throw new Error(data.error || "La mission a échoué.");
       setResult(data);
+      setTask("");
     } catch (cause) {
       setError(cause instanceof Error ? cause.message : "Erreur inattendue.");
     } finally {
@@ -52,8 +75,24 @@ export default function InternalTeamPage() {
         <div>
           <p className="text-xs font-semibold uppercase tracking-[0.2em] text-brand-400">Centre de commandement</p>
           <h1 className="mt-2 text-3xl font-bold text-white">L'équipe IA de NLAcademy</h1>
-          <p className="mt-2 max-w-3xl text-sm text-white/60">Attribuez une mission au Directeur IA ou directement à un spécialiste. Les agents analysent et produisent des livrables ; les actions externes restent soumises à autorisation.</p>
+          <p className="mt-2 max-w-3xl text-sm text-white/60">Attribuez une mission au Directeur IA ou directement à un spécialiste. Les agents préparent des livrables ; les actions externes restent soumises à autorisation.</p>
         </div>
+
+        <section className="grid gap-3 sm:grid-cols-3">
+          <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+            <p className="text-xs text-white/50">Agents définis</p>
+            <p className="mt-2 text-2xl font-bold text-white">{agents.length}</p>
+          </div>
+          <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+            <p className="text-xs text-white/50">Missions enregistrées</p>
+            <p className="mt-2 text-2xl font-bold text-white">{totalMissions}</p>
+          </div>
+          <div className="rounded-2xl border border-white/10 bg-white/[0.03] p-4">
+            <p className="text-xs text-white/50">Moteur OpenAI</p>
+            <p className={`mt-2 text-lg font-semibold ${aiConfigured ? "text-emerald-300" : "text-amber-300"}`}>{aiConfigured ? "Clé détectée" : "Clé absente"}</p>
+            <p className="mt-1 text-xs text-white/40">La présence de la clé ne garantit pas un solde API disponible.</p>
+          </div>
+        </section>
 
         <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
           {agents.map((agent) => (
@@ -61,10 +100,11 @@ export default function InternalTeamPage() {
               className={`rounded-2xl border p-4 text-left transition ${agentId === agent.id ? "border-brand-400 bg-brand-500/10" : "border-white/10 bg-white/[0.03] hover:bg-white/[0.06]"}`}>
               <div className="flex items-start justify-between gap-3">
                 <span className="font-semibold text-white">{agent.name}</span>
-                <span className="rounded-full border border-emerald-500/30 px-2 py-0.5 text-[10px] text-emerald-300">Prêt</span>
+                <span className="rounded-full border border-sky-500/30 px-2 py-0.5 text-[10px] text-sky-200">Configuré</span>
               </div>
               <p className="mt-1 text-xs text-brand-300">{agent.title}</p>
               <p className="mt-3 text-sm leading-6 text-white/60">{agent.mission}</p>
+              <p className="mt-3 text-[11px] text-white/35">Opérationnel : non vérifié</p>
             </button>
           ))}
         </div>
@@ -73,7 +113,7 @@ export default function InternalTeamPage() {
           <form onSubmit={runTask} className="space-y-4 rounded-2xl border border-white/10 bg-white/[0.03] p-5">
             <div>
               <h2 className="text-lg font-semibold text-white">Donner une mission</h2>
-              <p className="mt-1 text-sm text-white/50">Le Directeur IA choisit automatiquement le pôle le plus pertinent selon les mots-clés de la demande.</p>
+              <p className="mt-1 text-sm text-white/50">Le Directeur IA attribue la mission au spécialiste le plus pertinent selon les mots-clés.</p>
             </div>
             <label className="block text-sm text-white/70" htmlFor="team-agent">Agent responsable</label>
             <select id="team-agent" value={agentId} onChange={(event) => setAgentId(event.target.value)} className="w-full rounded-xl border border-white/10 bg-[#111827] px-3 py-3 text-sm text-white">
@@ -85,7 +125,7 @@ export default function InternalTeamPage() {
             <button disabled={loading || !aiConfigured} className="rounded-xl bg-brand-500 px-5 py-3 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40">
               {loading ? "Mission en cours..." : "Lancer la mission"}
             </button>
-            {!aiConfigured && <p className="text-xs text-amber-300">La clé IA serveur doit être configurée pour exécuter les missions.</p>}
+            {!aiConfigured && <p className="text-xs text-amber-300">Le mode simulation n'est pas encore activé. Les missions seront activées lorsque le moteur IA sera disponible.</p>}
           </form>
 
           <aside className="space-y-4">
@@ -101,9 +141,9 @@ export default function InternalTeamPage() {
             </div>
             <div className="rounded-2xl border border-white/10 p-5">
               <h2 className="font-semibold text-white">État du système</h2>
-              <p className="mt-3 text-sm text-white/60">Moteur IA : <span className={aiConfigured ? "text-emerald-300" : "text-amber-300"}>{aiConfigured ? "configuré" : "non configuré"}</span></p>
-              <p className="mt-2 text-sm text-white/60">Agents spécialisés : {agents.length}</p>
-              <p className="mt-2 text-xs text-white/40">Les connexions sociales et les outils d'exécution seront activés séparément après autorisation des comptes.</p>
+              <p className="mt-3 text-sm text-white/60">Agents enregistrés : {agents.length}</p>
+              <p className="mt-2 text-sm text-white/60">Historique persistant : <span className="text-emerald-300">connecté à Neon (à valider après déploiement du schéma)</span></p>
+              <p className="mt-2 text-xs text-white/40">Les connexions sociales et outils d'exécution seront activés séparément, après autorisation des comptes.</p>
             </div>
           </aside>
         </section>
@@ -115,13 +155,40 @@ export default function InternalTeamPage() {
               <div>
                 <p className="text-xs uppercase tracking-wider text-brand-300">Mission traitée par</p>
                 <h2 className="mt-1 text-lg font-semibold text-white">{result.assignedAgent.name}</h2>
-                <p className="text-xs text-white/50">{result.assignedAgent.department}</p>
+                <p className="text-xs text-white/50">{result.assignedAgent.department} · Réf. {result.missionId}</p>
               </div>
               <span className="rounded-full border border-amber-400/30 px-3 py-1 text-xs text-amber-200">Validation humaine requise pour action externe</span>
             </div>
             <pre className="whitespace-pre-wrap font-sans text-sm leading-7 text-white/80">{result.answer}</pre>
           </section>
         )}
+
+        <section className="space-y-4">
+          <div className="flex items-center justify-between gap-3">
+            <div>
+              <h2 className="text-xl font-bold text-white">Historique des missions</h2>
+              <p className="mt-1 text-sm text-white/50">Les 20 dernières missions de ton compte, avec leur résultat ou leur erreur.</p>
+            </div>
+            <button type="button" onClick={() => { setLoadingHistory(true); refreshData().catch((cause) => setError(cause instanceof Error ? cause.message : "Erreur de chargement.")).finally(() => setLoadingHistory(false)); }} className="rounded-lg border border-white/15 px-3 py-2 text-xs text-white/70 hover:bg-white/5">Actualiser</button>
+          </div>
+          {loadingHistory ? <p className="text-sm text-white/50">Chargement de l'historique...</p> :
+            missions.length === 0 ? <div className="rounded-xl border border-dashed border-white/15 p-6 text-sm text-white/45">Aucune mission enregistrée pour le moment.</div> :
+            <div className="space-y-3">
+              {missions.map((mission) => (
+                <article key={mission.id} className="rounded-xl border border-white/10 bg-white/[0.025] p-4">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <p className="font-medium text-white">{mission.assignedAgentName} <span className="text-xs font-normal text-white/40">· {mission.department}</span></p>
+                    <span className={`rounded-full border px-2 py-1 text-[10px] ${mission.status === "COMPLETED" ? "border-emerald-500/30 text-emerald-300" : mission.status === "FAILED" ? "border-red-500/30 text-red-300" : "border-amber-500/30 text-amber-200"}`}>{statusLabel(mission.status)}</span>
+                  </div>
+                  <p className="mt-2 text-sm text-white/75">{mission.task}</p>
+                  {mission.answer && <pre className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap font-sans text-xs leading-6 text-white/60">{mission.answer}</pre>}
+                  {mission.errorMessage && <p className="mt-3 text-xs text-red-300">{mission.errorMessage}</p>}
+                  <p className="mt-3 text-[10px] text-white/30">{new Date(mission.createdAt).toLocaleString("fr-FR")} · {mission.executionMode === "SIMULATION" ? "Simulation" : "Exécution IA"} · ID {mission.id}</p>
+                </article>
+              ))}
+            </div>
+          }
+        </section>
       </main>
     </>
   );
