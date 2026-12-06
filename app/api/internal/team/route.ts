@@ -6,8 +6,64 @@ import { INTERNAL_AGENTS, findInternalAgent, routeToSpecialist } from "@/lib/int
 
 export const runtime = "nodejs";
 const openai = process.env.OPENAI_API_KEY
-  ? new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: 45_000, maxRetries: 1 })
+  ? new OpenAI({ apiKey: process.env.OPENAI_API_KEY, timeout: 45_000, maxRetries: 0 })
   : null;
+
+function buildSimulationAnswer(agent: typeof INTERNAL_AGENTS[number], task: string) {
+  const lowerTask = task.toLowerCase();
+  const risks = [
+    "Aucune publication, transaction, dépense ou modification de production n'est exécutée.",
+    "Les données opérationnelles et les résultats chiffrés doivent être vérifiés avant toute décision."
+  ];
+  let workPlan: string[];
+  switch (agent.id) {
+    case "commercial":
+      workPlan = ["Identifier la cible et le besoin client", "Construire une proposition de valeur et une offre claire", "Préparer un message de prospection et un suivi", "Définir des indicateurs : contacts, réponses, rendez-vous et conversions"];
+      break;
+    case "marketing":
+    case "social":
+      workPlan = ["Définir l'objectif, la cible et le message central", "Préparer les formats et le calendrier de diffusion", "Associer un appel à l'action mesurable à chaque contenu", "Suivre portée, engagement, clics et demandes entrantes"];
+      break;
+    case "technology":
+      workPlan = ["Reproduire le besoin et préciser le résultat attendu", "Identifier les composants et dépendances concernés", "Établir une solution minimale et les tests de non-régression", "Valider en environnement de prévisualisation avant toute mise en production"];
+      break;
+    case "finance":
+      workPlan = ["Lister les données financières disponibles et celles qui manquent", "Séparer coûts fixes, coûts variables et hypothèses", "Construire un budget prévisionnel avec scénarios", "Faire valider les montants et justificatifs par un responsable"];
+      break;
+    case "education":
+      workPlan = ["Définir le public, les prérequis et la compétence visée", "Découper le parcours en objectifs et activités pratiques", "Prévoir une évaluation et un retour apprenant", "Mesurer progression, achèvement et maîtrise des compétences"];
+      break;
+    case "afripay":
+      workPlan = ["Vérifier les pays, devises, taux et frais applicables", "Contrôler l'identité et la cohérence des informations de transfert", "Mettre le dossier en attente de validation opérateur", "Conserver une preuve et notifier uniquement après confirmation humaine"];
+      break;
+    case "support":
+      workPlan = ["Reformuler la demande et identifier l'urgence", "Vérifier les informations du dossier sans exposer de données tierces", "Proposer une réponse ou une procédure de résolution", "Escalader les cas financiers, juridiques ou sensibles"];
+      break;
+    case "strategy":
+      workPlan = ["Formuler le problème et l'opportunité", "Évaluer la demande, les ressources et les risques", "Comparer une expérimentation légère à un déploiement complet", "Définir des critères de décision et une date de revue"];
+      break;
+    default:
+      workPlan = ["Clarifier l'objectif et le résultat attendu", "Identifier le pôle responsable et les dépendances", "Découper la mission en étapes vérifiables", "Consolider les livrables et les validations nécessaires"];
+  }
+
+  const detectedTopics = agent.keywords.filter((keyword) => lowerTask.includes(keyword));
+  return [
+    "MODE SIMULATION — RÉSULTAT DE DÉMONSTRATION",
+    "Ce contenu est produit par des règles locales de test, pas par un modèle IA. Il ne constitue pas une analyse métier finalisée.",
+    "",
+    `Agent sélectionné : ${agent.name} — ${agent.department}`,
+    `Mission reçue : ${task}`,
+    detectedTopics.length ? `Mots-clés détectés : ${detectedTopics.join(", ")}` : "Aucun mot-clé métier spécifique détecté : une clarification pourra être utile.",
+    "",
+    "Plan de traitement proposé :",
+    ...workPlan.map((step, index) => `${index + 1}. ${step}`),
+    "",
+    "Contrôles et limites :",
+    ...risks.map((risk) => `• ${risk}`),
+    "",
+    "Étape suivante : remplacer ce résultat de démonstration par une exécution IA réelle lorsque le service OpenAI sera disponible, puis faire valider toute action externe."
+  ].join("\n");
+}
 
 export async function GET() {
   const session = await getInternalAdminSession();
@@ -31,14 +87,13 @@ export async function GET() {
   return NextResponse.json({
     company: "NLAcademy",
     agents: INTERNAL_AGENTS.map(({ systemPrompt, keywords, ...agent }) => ({
-      ...agent,
-      status: "configured",
-      operational: false
+      ...agent, status: "configured", operational: false
     })),
     aiConfigured: Boolean(openai),
+    simulationAvailable: true,
     missions,
     totalMissions,
-    note: "Les agents sont définis dans le registre. Leur capacité IA dépend de la disponibilité de l'API. Les actions externes nécessitent une intégration et une validation humaine."
+    note: "Le mode simulation fonctionne sans crédit IA et ne déclenche aucune action externe."
   });
 }
 
@@ -51,7 +106,7 @@ export async function POST(request: Request) {
   const limit = rateLimit(limitKey, 20, 60_000);
   if (!limit.ok) return NextResponse.json({ error: "Trop de missions. Réessayez dans une minute." }, { status: 429 });
 
-  let body: { agentId?: unknown; task?: unknown };
+  let body: { agentId?: unknown; task?: unknown; mode?: unknown };
   try { body = await request.json(); } catch {
     return NextResponse.json({ error: "Requête invalide." }, { status: 400 });
   }
@@ -65,6 +120,7 @@ export async function POST(request: Request) {
   const selected = requestedId === "director" ? routeToSpecialist(task) : findInternalAgent(requestedId);
   if (!selected) return NextResponse.json({ error: "Agent inconnu." }, { status: 404 });
 
+  const mode = body.mode === "LIVE" ? "LIVE" : "SIMULATION";
   const mission = await prisma.internalMission.create({
     data: {
       requestedAgentId: requestedId,
@@ -73,12 +129,26 @@ export async function POST(request: Request) {
       department: selected.department,
       task,
       status: "PENDING",
-      executionMode: "LIVE",
+      executionMode: mode,
       createdByUserId: session.userId,
       requiresHumanApproval: true
     },
     select: { id: true }
   });
+
+  if (mode === "SIMULATION") {
+    const answer = buildSimulationAnswer(selected, task);
+    await prisma.internalMission.update({
+      where: { id: mission.id },
+      data: { answer, status: "COMPLETED", errorMessage: null }
+    });
+    return NextResponse.json({
+      success: true, missionId: mission.id, mode: "SIMULATION",
+      requestedAgent: requestedId,
+      assignedAgent: { id: selected.id, name: selected.name, department: selected.department },
+      answer, requiresHumanApproval: true, usage: null
+    });
+  }
 
   if (!openai) {
     await prisma.internalMission.update({
@@ -108,29 +178,37 @@ export async function POST(request: Request) {
       data: { answer, status: "COMPLETED", errorMessage: null }
     });
     return NextResponse.json({
-      success: true,
-      missionId: mission.id,
+      success: true, missionId: mission.id, mode: "LIVE",
       requestedAgent: requestedId,
       assignedAgent: { id: selected.id, name: selected.name, department: selected.department },
-      answer,
-      requiresHumanApproval: true,
+      answer, requiresHumanApproval: true,
       usage: completion.usage ? { inputTokens: completion.usage.prompt_tokens, outputTokens: completion.usage.completion_tokens } : null
     });
   } catch (error) {
     const message = error instanceof Error ? error.message : "Erreur inconnue";
     console.error("Internal team execution failed:", error);
+    const isCreditsError = message.includes("no credits") || message.includes("insufficient_quota") || message.includes("429");
+    if (isCreditsError) {
+      const answer = buildSimulationAnswer(selected, task);
+      await prisma.internalMission.update({
+        where: { id: mission.id },
+        data: { answer, status: "COMPLETED", executionMode: "SIMULATION", errorMessage: "Bascule automatique en simulation : crédits OpenAI indisponibles." }
+      });
+      return NextResponse.json({
+        success: true, missionId: mission.id, mode: "SIMULATION",
+        fallback: true,
+        requestedAgent: requestedId,
+        assignedAgent: { id: selected.id, name: selected.name, department: selected.department },
+        answer, requiresHumanApproval: true, usage: null,
+        notice: "Crédits OpenAI indisponibles : résultat de démonstration généré localement."
+      });
+    }
     await prisma.internalMission.update({
       where: { id: mission.id },
-      data: {
-        status: "FAILED",
-        errorMessage: message.slice(0, 2000)
-      }
+      data: { status: "FAILED", errorMessage: message.slice(0, 2000) }
     });
-    const isCreditsError = message.includes("no credits") || message.includes("insufficient_quota");
     return NextResponse.json({
-      error: isCreditsError
-        ? "La mission est enregistrée, mais le compte API OpenAI n'a plus de crédits. Rechargez-le pour relancer les missions."
-        : "La mission est enregistrée, mais son exécution a échoué. Consultez l'historique et réessayez.",
+      error: "La mission est enregistrée, mais son exécution a échoué. Consultez l'historique et réessayez.",
       missionId: mission.id
     }, { status: 502 });
   }
