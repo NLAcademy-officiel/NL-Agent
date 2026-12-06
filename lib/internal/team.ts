@@ -116,3 +116,41 @@ export function routeToSpecialist(task: string) {
     .sort((a, b) => b.score - a.score);
   return ranked[0]?.score ? ranked[0].agent : INTERNAL_AGENTS[0];
 }
+
+export type CoordinationStep = {
+  agent: InternalAgent;
+  reason: string;
+};
+
+const COORDINATION_ORDER = [
+  "strategy", "education", "technology", "afripay", "finance",
+  "marketing", "commercial", "social", "support"
+];
+
+export function buildCoordinationPlan(task: string): CoordinationStep[] {
+  const normalized = task.toLocaleLowerCase("fr");
+  const ranked = INTERNAL_AGENTS
+    .filter((agent) => agent.id !== "director")
+    .map((agent) => {
+      const matched = agent.keywords.filter((keyword) => normalized.includes(keyword.toLocaleLowerCase("fr")));
+      return { agent, score: matched.length, matched };
+    })
+    .filter((item) => item.score > 0)
+    .sort((a, b) => {
+      if (b.score !== a.score) return b.score - a.score;
+      return COORDINATION_ORDER.indexOf(a.agent.id) - COORDINATION_ORDER.indexOf(b.agent.id);
+    })
+    .slice(0, 4);
+
+  if (ranked.length === 0) {
+    const fallback = routeToSpecialist(task);
+    return [{ agent: fallback.id === "director" ? INTERNAL_AGENTS.find((item) => item.id === "strategy")! : fallback, reason: "Spécialiste principal par défaut" }];
+  }
+
+  return ranked.map((item) => ({
+    agent: item.agent,
+    reason: item.matched.length
+      ? `Compétences mobilisées : ${item.matched.join(", ")}`
+      : "Contribution complémentaire"
+  }));
+}
