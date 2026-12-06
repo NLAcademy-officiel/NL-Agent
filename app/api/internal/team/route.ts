@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import OpenAI from "openai";
 import { getInternalAdminSession } from "@/lib/internal/access";
 import { prisma } from "@/lib/database/prisma";
-import { INTERNAL_AGENTS, findInternalAgent, routeToSpecialist } from "@/lib/internal/team";
+import { INTERNAL_AGENTS, findInternalAgent, routeToSpecialist, buildCoordinationPlan } from "@/lib/internal/team";
 
 export const runtime = "nodejs";
 const openai = process.env.OPENAI_API_KEY
@@ -120,7 +120,7 @@ export async function POST(request: Request) {
   const selected = requestedId === "director" ? routeToSpecialist(task) : findInternalAgent(requestedId);
   if (!selected) return NextResponse.json({ error: "Agent inconnu." }, { status: 404 });
 
-  const mode = body.mode === "LIVE" ? "LIVE" : "SIMULATION";
+  const mode = body.mode === "LIVE" ? "LIVE" : body.mode === "COORDINATED_SIMULATION" ? "COORDINATED_SIMULATION" : "SIMULATION";
   const mission = await prisma.internalMission.create({
     data: {
       requestedAgentId: requestedId,
@@ -135,6 +135,86 @@ export async function POST(request: Request) {
     },
     select: { id: true }
   });
+
+  if (mode === "COORDINATED_SIMULATION") {
+    const plan = requestedId === "director"
+      ? buildCoordinationPlan(task)
+      : [{ agent: selected, reason: "Agent explicitement choisi par le responsable" }];
+    const stepResults: Array<{ id: string; agentId: string; agentName: string; department: string; position: number; reason: string; status: string; output: string }> = [];
+    let sharedContext = "MISSION INITIALE : " + task;
+
+    try {
+      for (let index = 0; index < plan.length; index++) {
+        const item = plan[index];
+        const step = await prisma.internalMissionStep.create({
+          data: {
+            missionId: mission.id, agentId: item.agent.id,
+            agentName: item.agent.name, department: item.agent.department,
+            position: index + 1, status: "RUNNING",
+            inputContext: sharedContext, executionMode: "SIMULATION",
+            startedAt: new Date()
+          }
+        });
+        const output = [
+          "ÉTAPE " + (index + 1) + " — " + item.agent.name,
+          "Rôle : " + item.agent.department,
+          "Contribution attendue : " + item.agent.mission,
+          "Motif de sélection : " + item.reason,
+          "",
+          buildSimulationAnswer(item.agent, task),
+          "",
+          "Transmission au prochain spécialiste : points à vérifier, recommandations proposées et limites signalées."
+        ].join("\n");
+        await prisma.internalMissionStep.update({
+          where: { id: step.id },
+          data: { output, status: "COMPLETED", completedAt: new Date() }
+        });
+        stepResults.push({
+          id: step.id, agentId: item.agent.id, agentName: item.agent.name,
+          department: item.agent.department, position: index + 1,
+          reason: item.reason, status: "COMPLETED", output
+        });
+        sharedContext += "\n\nCONTRIBUTION DE " + item.agent.name + " :\n" + output;
+      }
+
+      const finalAnswer = [
+        "COORDINATION MULTI-AGENTS — MODE SIMULATION",
+        "Cette orchestration est une démonstration locale séquentielle. Les contributions sont des modèles de travail déterministes, pas des analyses générées par des IA autonomes.",
+        "",
+        "Mission : " + task,
+        "Spécialistes mobilisés : " + stepResults.length,
+        ...stepResults.map((step) => step.position + ". " + step.agentName + " — " + step.department + " (" + step.reason + ")"),
+        "",
+        "SYNTHÈSE DE COORDINATION",
+        "Les spécialistes ont été exécutés l'un après l'autre. Chaque étape reçoit le contexte de la mission et les contributions précédentes. Les sorties détaillées sont conservées dans le dossier de mission.",
+        "",
+        "PROCHAINES ACTIONS",
+        "1. Examiner les contributions et vérifier les informations factuelles.",
+        "2. Confirmer les hypothèses, chiffres, tarifs et dépendances avec les responsables.",
+        "3. Faire approuver toute action externe avant exécution.",
+        "",
+        "Limite : la vraie collaboration par raisonnement IA entre spécialistes sera activée en mode LIVE après rétablissement des crédits OpenAI."
+      ].join("\n");
+
+      await prisma.internalMission.update({
+        where: { id: mission.id },
+        data: { answer: finalAnswer, status: "COMPLETED", executionMode: "COORDINATED_SIMULATION", errorMessage: null }
+      });
+      return NextResponse.json({
+        success: true, missionId: mission.id, mode: "COORDINATED_SIMULATION",
+        requestedAgent: requestedId,
+        assignedAgent: { id: "director", name: "Directeur IA", department: "Direction" },
+        answer: finalAnswer, steps: stepResults, requiresHumanApproval: true, usage: null
+      });
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Erreur inconnue";
+      await prisma.internalMission.update({
+        where: { id: mission.id },
+        data: { status: "FAILED", errorMessage: message.slice(0, 2000) }
+      });
+      return NextResponse.json({ error: "La coordination a échoué. Les étapes déjà exécutées sont conservées.", missionId: mission.id }, { status: 500 });
+    }
+  }
 
   if (mode === "SIMULATION") {
     const answer = buildSimulationAnswer(selected, task);
