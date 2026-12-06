@@ -12,6 +12,10 @@ href: "/dashboard",
 label: "Vue d'ensemble",
 },
 {
+href: "/dashboard/equipe-ia",
+label: "Équipe IA NLAcademy",
+},
+{
 href: "/dashboard/agent",
 label: "Mon agent",
 },
