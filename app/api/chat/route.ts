@@ -12,11 +12,22 @@ import { clientIp, rateLimit } from "@/lib/security/rate-limit";
  * par le navigateur du visiteur et renvoyé à chaque message : rien n'est
  * enregistré en base. La réponse est envoyée en streaming (texte brut).
  *
- * Si OpenAI n'est pas disponible (clé absente, quota épuisé, panne), une
+ * Si NVIDIA et OpenAI ne sont pas disponibles (clé absente, quota épuisé, panne), une
  * réponse de secours est envoyée : la conversation continue. L'en-tête
  * `X-NL-Mode` vaut alors "fallback".
  */
 
+// NVIDIA Nemotron est prioritaire lorsque NVIDIA_API_KEY est configurée.
+const nvidia = process.env.NVIDIA_API_KEY
+  ? new OpenAI({
+      apiKey: process.env.NVIDIA_API_KEY,
+      baseURL: "https://integrate.api.nvidia.com/v1",
+      timeout: 60_000,
+      maxRetries: 1,
+    })
+  : null;
+
+// OpenAI reste disponible comme fournisseur secondaire.
 const openai = process.env.OPENAI_API_KEY
   ? new OpenAI({
       apiKey: process.env.OPENAI_API_KEY,
@@ -24,6 +35,11 @@ const openai = process.env.OPENAI_API_KEY
       maxRetries: 1,
     })
   : null;
+
+const primaryClient = nvidia ?? openai;
+const primaryModel = nvidia
+  ? process.env.NVIDIA_MODEL || "nvidia/nemotron-3.5-super-vl-120b-a12b"
+  : AI_MODEL;
 
 const MAX_MESSAGES = 20;
 const MAX_MESSAGE_LENGTH = 2000;
@@ -233,7 +249,7 @@ export async function POST(request: Request) {
     const fallbackText = () =>
       (hasAttachments ? ATTACHMENTS_UNAVAILABLE : "") + fallbackReply(last.content);
 
-    if (!openai) {
+    if (!primaryClient) {
       return textResponse(fallbackText());
     }
 
@@ -249,17 +265,39 @@ export async function POST(request: Request) {
 
     let source: ChunkStream;
 
+    const completionMessages = [
+      { role: "system" as const, content: system },
+      ...messages.map(toOpenAIMessage),
+    ];
+
     try {
-      source = await openai.chat.completions.create({
-        model: AI_MODEL,
+      source = await primaryClient.chat.completions.create({
+        model: primaryModel,
         temperature: 0.4,
         max_tokens: 900,
         stream: true,
-        messages: [{ role: "system", content: system }, ...messages.map(toOpenAIMessage)],
+        messages: completionMessages,
       });
-    } catch (error) {
-      console.error("OpenAI unavailable, using fallback:", error);
-      return textResponse(fallbackText());
+    } catch (primaryError) {
+      console.error(nvidia ? "NVIDIA Nemotron request failed:" : "Primary AI request failed:", primaryError);
+
+      // Si Nemotron échoue, tenter OpenAI avant le mode de secours.
+      if (nvidia && openai) {
+        try {
+          source = await openai.chat.completions.create({
+            model: AI_MODEL,
+            temperature: 0.4,
+            max_tokens: 900,
+            stream: true,
+            messages: completionMessages,
+          });
+        } catch (secondaryError) {
+          console.error("OpenAI secondary provider failed:", secondaryError);
+          return textResponse(fallbackText());
+        }
+      } else {
+        return textResponse(fallbackText());
+      }
     }
 
     const encoder = new TextEncoder();
