@@ -10,7 +10,7 @@ type Mission = {
   answer: string | null; status: string; executionMode: string;
   errorMessage: string | null; requiresHumanApproval: boolean; createdAt: string;
 };
-type Result = { missionId: string; mode: "SIMULATION" | "LIVE"; fallback?: boolean; notice?: string; assignedAgent: { id: string; name: string; department: string }; answer: string; requiresHumanApproval: boolean };
+type Result = { missionId: string; mode: "SIMULATION" | "COORDINATED_SIMULATION" | "LIVE"; fallback?: boolean; notice?: string; steps?: MissionStep[]; assignedAgent: { id: string; name: string; department: string }; answer: string; requiresHumanApproval: boolean };
 
 function statusLabel(status: string) {
   if (status === "COMPLETED") return "Terminée";
@@ -24,7 +24,7 @@ export default function InternalTeamPage() {
   const [missions, setMissions] = useState<Mission[]>([]);
   const [totalMissions, setTotalMissions] = useState(0);
   const [agentId, setAgentId] = useState("director");
-  const [mode, setMode] = useState<"SIMULATION" | "LIVE">("SIMULATION");
+  const [mode, setMode] = useState<"SIMULATION" | "COORDINATED_SIMULATION" | "LIVE">("COORDINATED_SIMULATION");
   const [task, setTask] = useState("");
   const [result, setResult] = useState<Result | null>(null);
   const [loading, setLoading] = useState(false);
@@ -123,15 +123,15 @@ export default function InternalTeamPage() {
             </select>
             <label className="block text-sm text-white/70" htmlFor="team-mode">Mode d’exécution</label>
             <select id="team-mode" value={mode} onChange={(event) => setMode(event.target.value as "SIMULATION" | "LIVE")} className="w-full rounded-xl border border-white/10 bg-[#111827] px-3 py-3 text-sm text-white">
-              <option value="SIMULATION">Simulation — gratuite, sans appel OpenAI</option>
+              <option value="COORDINATED_SIMULATION">Coordination multi-agents — simulation gratuite</option>\n              <option value="SIMULATION">Simulation simple — un seul agent</option>
               <option value="LIVE" disabled={!aiConfigured}>IA réelle — nécessite des crédits OpenAI</option>
             </select>
             <label className="block text-sm text-white/70" htmlFor="team-task">Description de la mission</label>
             <textarea id="team-task" required minLength={5} maxLength={6000} rows={7} value={task} onChange={(event) => setTask(event.target.value)} placeholder="Exemple : prépare un calendrier de contenu sur 30 jours pour promouvoir NLAcademy Learn..." className="w-full resize-y rounded-xl border border-white/10 bg-[#111827] px-3 py-3 text-sm text-white outline-none placeholder:text-white/30 focus:border-brand-400" />
             <button disabled={loading || (mode === "LIVE" && !aiConfigured)} className="rounded-xl bg-brand-500 px-5 py-3 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40">
-              {loading ? "Mission en cours..." : mode === "SIMULATION" ? "Lancer la simulation" : "Lancer la mission IA"}
+              {loading ? "Mission en cours..." : mode === "LIVE" ? "Lancer la mission IA" : mode === "COORDINATED_SIMULATION" ? "Lancer la coordination" : "Lancer la simulation"}
             </button>
-            {mode === "SIMULATION" && <p className="text-xs text-sky-200">Simulation locale activée : aucun crédit OpenAI consommé. Le résultat sera clairement marqué comme démonstration.</p>}
+            {mode !== "LIVE" && <p className="text-xs text-sky-200">Mode de démonstration locale : aucun crédit OpenAI consommé. La coordination enchaîne plusieurs spécialistes et conserve chaque étape.</p>}
             {mode === "LIVE" && !aiConfigured && <p className="text-xs text-amber-300">La clé API n’est pas détectée. Choisis la simulation ou configure la clé serveur.</p>}
           </form>
 
@@ -164,10 +164,10 @@ export default function InternalTeamPage() {
                 <h2 className="mt-1 text-lg font-semibold text-white">{result.assignedAgent.name}</h2>
                 <p className="text-xs text-white/50">{result.assignedAgent.department} · Réf. {result.missionId}</p>
               </div>
-              <span className={`rounded-full border px-3 py-1 text-xs ${result.mode === "SIMULATION" ? "border-sky-400/30 text-sky-200" : "border-amber-400/30 text-amber-200"}`}>{result.mode === "SIMULATION" ? "Simulation — résultat non IA" : "Exécution IA réelle"}</span>
+              <span className={`rounded-full border px-3 py-1 text-xs ${result.mode === "SIMULATION" ? "border-sky-400/30 text-sky-200" : "border-amber-400/30 text-amber-200"}`}>{result.mode === "COORDINATED_SIMULATION" ? "Coordination multi-agents simulée" : result.mode === "SIMULATION" ? "Simulation — résultat non IA" : "Exécution IA réelle"}</span>
             </div>
             {result.notice && <p className="text-xs text-sky-200">{result.notice}</p>}
-            <pre className="whitespace-pre-wrap font-sans text-sm leading-7 text-white/80">{result.answer}</pre>
+            <pre className="whitespace-pre-wrap font-sans text-sm leading-7 text-white/80">{result.answer}</pre>\n            {result.steps && <div className="space-y-3"><h3 className="font-semibold text-white">Étapes exécutées</h3>{result.steps.map((step) => <article key={step.id} className="rounded-xl border border-white/10 p-3"><p className="text-sm font-semibold text-white">{step.position}. {step.agentName} <span className="font-normal text-white/45">— {step.department}</span></p><p className="mt-2 text-xs text-white/60 whitespace-pre-wrap">{step.output}</p></article>)}</div>}
             <p className="text-xs text-white/45">Toute action externe reste soumise à validation humaine.</p>
           </section>
         )}
@@ -190,7 +190,7 @@ export default function InternalTeamPage() {
                     <span className={`rounded-full border px-2 py-1 text-[10px] ${mission.status === "COMPLETED" ? "border-emerald-500/30 text-emerald-300" : mission.status === "FAILED" ? "border-red-500/30 text-red-300" : "border-amber-500/30 text-amber-200"}`}>{statusLabel(mission.status)}</span>
                   </div>
                   <p className="mt-2 text-sm text-white/75">{mission.task}</p>
-                  {mission.answer && <pre className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap font-sans text-xs leading-6 text-white/60">{mission.answer}</pre>}
+                  {mission.answer && <pre className="mt-3 max-h-64 overflow-auto whitespace-pre-wrap font-sans text-xs leading-6 text-white/60">{mission.answer}</pre>}\n                  {mission.steps && mission.steps.length > 0 && <div className="mt-3 space-y-2">{mission.steps.map((step) => <div key={step.id} className="rounded-lg border border-white/10 p-3"><p className="text-xs font-semibold text-white">{step.position}. {step.agentName} — {step.status}</p><p className="mt-1 text-xs text-white/50 whitespace-pre-wrap">{step.output}</p></div>)}</div>}
                   {mission.errorMessage && <p className="mt-3 text-xs text-red-300">{mission.errorMessage}</p>}
                   <p className="mt-3 text-[10px] text-white/30">{new Date(mission.createdAt).toLocaleString("fr-FR")} · {mission.executionMode === "SIMULATION" ? "Simulation" : "Exécution IA"} · ID {mission.id}</p>
                 </article>
