@@ -10,6 +10,7 @@ type Mission = {
   assignedAgentName: string; department: string; task: string;
   answer: string | null; status: string; executionMode: string;
   errorMessage: string | null; requiresHumanApproval: boolean; createdAt: string;
+  steps?: MissionStep[];
 };
 type Result = { missionId: string; mode: "SIMULATION" | "COORDINATED_SIMULATION" | "LIVE"; fallback?: boolean; notice?: string; steps?: MissionStep[]; assignedAgent: { id: string; name: string; department: string }; answer: string; requiresHumanApproval: boolean };
 
