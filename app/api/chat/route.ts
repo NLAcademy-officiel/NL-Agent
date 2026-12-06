@@ -38,7 +38,7 @@ const openai = process.env.OPENAI_API_KEY
 
 const primaryClient = nvidia ?? openai;
 const primaryModel = nvidia
-  ? process.env.NVIDIA_MODEL || "nvidia/nemotron-3.5-super-vl-120b-a12b"
+  ? process.env.NVIDIA_MODEL || "nvidia/nemotron-3.5-lightning-30b-a3b"
   : AI_MODEL;
 
 const MAX_MESSAGES = 20;
