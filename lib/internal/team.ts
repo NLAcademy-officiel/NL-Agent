@@ -143,8 +143,8 @@ export function buildCoordinationPlan(task: string): CoordinationStep[] {
     .slice(0, 4);
 
   if (ranked.length === 0) {
-    const fallback = routeToSpecialist(task);
-    return [{ agent: fallback.id === "director" ? INTERNAL_AGENTS.find((item) => item.id === "strategy")! : fallback, reason: "Spécialiste principal par défaut" }];
+    const fallback = findInternalAgent("strategy");
+    return fallback ? [{ agent: fallback, reason: "Spécialiste principal par défaut" }] : [];
   }
 
   return ranked.map((item) => ({
