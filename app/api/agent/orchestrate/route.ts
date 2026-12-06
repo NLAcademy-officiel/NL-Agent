@@ -98,19 +98,14 @@ export async function POST(request: Request) {
     }
 
     const visitorId = `dashboard-${session.userId}`;
-    const contact = await prisma.contact.upsert({
-      where: { id: "__not_used__" },
-      update: {},
-      create: { organizationId: session.organizationId, visitorId, name: "Directeur IA" },
-    }).catch(async () => {
-      const existing = await prisma.contact.findFirst({
-        where: { organizationId: session.organizationId, visitorId },
-      });
-      if (existing) return existing;
-      return prisma.contact.create({
+    let contact = await prisma.contact.findFirst({
+      where: { organizationId: session.organizationId, visitorId },
+    });
+    if (!contact) {
+      contact = await prisma.contact.create({
         data: { organizationId: session.organizationId, visitorId, name: "Directeur IA" },
       });
-    });
+    }
 
     let channel = await prisma.channel.findFirst({
       where: { organizationId: session.organizationId, type: "WEBSITE" },
