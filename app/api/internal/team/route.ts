@@ -150,6 +150,7 @@ export async function POST(request: Request) {
     try {
       for (let index = 0; index < plan.length; index++) {
         const item = plan[index];
+        if (!item) continue;
         const step = await prisma.internalMissionStep.create({
           data: {
             missionId: mission.id, agentId: item.agent.id,
