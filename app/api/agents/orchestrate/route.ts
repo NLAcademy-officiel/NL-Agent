@@ -91,6 +91,9 @@ export async function POST(request: Request) {
     if (agents.length === 0) return NextResponse.json({ error: "Aucun agent actif dans cette organisation." }, { status: 404 });
 
     const director = agents[0];
+    if (!director) {
+      return NextResponse.json({ error: "Aucun Directeur IA actif n'est configuré." }, { status: 409 });
+    }
     const specialists = agents.slice(1);
     const visitorId = `orchestrator-${session.userId}`;
 
