@@ -45,6 +45,8 @@ model Organization {
   channels            Channel[]
   subscriptions       ChariowSubscription[]
   sasPayPayments      SasPayPayment[]
+  teamAgents          TeamAgent[]
+  missions            Mission[]
   contacts            Contact[]
   conversations       Conversation[]
   leads               Lead[]
@@ -362,4 +364,86 @@ enum SubscriptionStatus {
   CANCELLED
   EXPIRED
   TRIAL
+}
+
+/// Équipe IA (Directeur + spécialistes) : agents internes d'une organisation.
+/// Séparés des agents commerciaux (Agent) pour ne pas affecter le widget public.
+model TeamAgent {
+  id             String       @id @default(cuid())
+  organizationId String
+  key            String
+  name           String
+  specialty      String
+  instructions   String
+  role           String       @default("SPECIALIST")
+  engine         String       @default("auto")
+  isActive       Boolean      @default(true)
+  isSystem       Boolean      @default(true)
+  createdAt      DateTime     @default(now())
+  updatedAt      DateTime     @updatedAt
+  organization   Organization @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+
+  @@unique([organizationId, key])
+  @@index([organizationId])
+}
+
+model Mission {
+  id             String         @id @default(cuid())
+  organizationId String
+  userId         String
+  title          String
+  objective      String
+  status         String         @default("PENDING")
+  plan           Json?
+  finalResult    String?
+  provider       String?
+  model          String?
+  error          String?
+  conversationId String?
+  startedAt      DateTime?
+  completedAt    DateTime?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  organization   Organization   @relation(fields: [organizationId], references: [id], onDelete: Cascade)
+  tasks          MissionTask[]
+  events         MissionEvent[]
+
+  @@index([organizationId, createdAt])
+  @@index([userId])
+}
+
+model MissionTask {
+  id           String    @id @default(cuid())
+  missionId    String
+  agentId      String?
+  agentName    String
+  title        String
+  instructions String
+  position     Int       @default(0)
+  status       String    @default("PENDING")
+  attempts     Int       @default(0)
+  output       String?
+  error        String?
+  provider     String?
+  model        String?
+  durationMs   Int?
+  startedAt    DateTime?
+  completedAt  DateTime?
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+  mission      Mission   @relation(fields: [missionId], references: [id], onDelete: Cascade)
+
+  @@index([missionId])
+}
+
+model MissionEvent {
+  id        String   @id @default(cuid())
+  missionId String
+  level     String   @default("info")
+  type      String
+  message   String
+  createdAt DateTime @default(now())
+  mission   Mission  @relation(fields: [missionId], references: [id], onDelete: Cascade)
+
+  @@index([missionId, createdAt])
 }
