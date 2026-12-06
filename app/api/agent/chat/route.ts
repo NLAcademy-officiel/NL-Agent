@@ -19,7 +19,16 @@ import {
 import { fallbackReply } from "@/lib/ai/fallback";
 import { rateLimit } from "@/lib/security/rate-limit";
 
-/* Sans clé OpenAI, l'agent répond quand même grâce au mode de secours. */
+/* NVIDIA Nemotron est prioritaire ; OpenAI reste le fournisseur secondaire. */
+const nvidia = process.env.NVIDIA_API_KEY
+  ? new OpenAI({
+      apiKey: process.env.NVIDIA_API_KEY,
+      baseURL: process.env.NVIDIA_BASE_URL || "https://integrate.api.nvidia.com/v1",
+      timeout: 90_000,
+      maxRetries: 1,
+    })
+  : null;
+
 const openai = process.env.OPENAI_API_KEY
   ? new OpenAI({
       apiKey: process.env.OPENAI_API_KEY,
@@ -27,6 +36,11 @@ const openai = process.env.OPENAI_API_KEY
       maxRetries: 1,
     })
   : null;
+
+const primaryClient = nvidia ?? openai;
+const primaryModel = nvidia
+  ? process.env.NVIDIA_MODEL || "nvidia/nemotron-3.5-lightning-30b-a3b"
+  : AI_MODEL;
 
 /**
  * POST /api/agent/chat
@@ -174,21 +188,35 @@ export async function POST(request: Request) {
       choices: { delta?: { content?: string | null } }[];
     }> | null = null;
 
-    if (openai) {
-      try {
-        const [systemPrompt, history] = await Promise.all([
-          buildSystemPrompt(agent, knowledge),
-          getRecentHistory(conversation.id),
-        ]);
+    const [systemPrompt, history] = await Promise.all([
+      buildSystemPrompt(agent, knowledge),
+      getRecentHistory(conversation.id),
+    ]);
+    const aiMessages = [{ role: "system" as const, content: systemPrompt }, ...history];
 
-        stream = await openai.chat.completions.create({
-          model: AI_MODEL,
+    if (primaryClient) {
+      try {
+        stream = await primaryClient.chat.completions.create({
+          model: primaryModel,
           temperature: AI_TEMPERATURE,
           stream: true,
-          messages: [{ role: "system", content: systemPrompt }, ...history],
+          messages: aiMessages,
         });
-      } catch (error) {
-        console.error("OpenAI unavailable, using fallback:", error);
+      } catch (primaryError) {
+        console.error(nvidia ? "Nemotron unavailable:" : "Primary AI unavailable:", primaryError);
+
+        if (nvidia && openai) {
+          try {
+            stream = await openai.chat.completions.create({
+              model: AI_MODEL,
+              temperature: AI_TEMPERATURE,
+              stream: true,
+              messages: aiMessages,
+            });
+          } catch (secondaryError) {
+            console.error("OpenAI secondary provider unavailable:", secondaryError);
+          }
+        }
       }
     }
 
@@ -229,7 +257,7 @@ export async function POST(request: Request) {
                   type: "TEXT",
                   senderType: "AGENT",
                   content: reply,
-                  metadata: { source: "dashboard", model: AI_MODEL },
+                  metadata: { source: "dashboard", model: stream ? primaryModel : "fallback" },
                 },
               });
 
