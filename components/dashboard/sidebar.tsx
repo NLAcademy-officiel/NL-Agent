@@ -16,6 +16,10 @@ href: "/dashboard/agent",
 label: "Mon agent",
 },
 {
+href: "/dashboard/equipe-ia",
+label: "Équipe IA",
+},
+{
 href: "/dashboard/conversations",
 label: "Conversations",
 },
