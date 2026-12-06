@@ -10,7 +10,7 @@ type Mission = {
   answer: string | null; status: string; executionMode: string;
   errorMessage: string | null; requiresHumanApproval: boolean; createdAt: string;
 };
-type Result = { missionId: string; assignedAgent: { id: string; name: string; department: string }; answer: string; requiresHumanApproval: boolean };
+type Result = { missionId: string; mode: "SIMULATION" | "LIVE"; fallback?: boolean; notice?: string; assignedAgent: { id: string; name: string; department: string }; answer: string; requiresHumanApproval: boolean };
 
 function statusLabel(status: string) {
   if (status === "COMPLETED") return "Terminée";
@@ -24,6 +24,7 @@ export default function InternalTeamPage() {
   const [missions, setMissions] = useState<Mission[]>([]);
   const [totalMissions, setTotalMissions] = useState(0);
   const [agentId, setAgentId] = useState("director");
+  const [mode, setMode] = useState<"SIMULATION" | "LIVE">("SIMULATION");
   const [task, setTask] = useState("");
   const [result, setResult] = useState<Result | null>(null);
   const [loading, setLoading] = useState(false);
@@ -54,7 +55,7 @@ export default function InternalTeamPage() {
       const response = await fetch("/api/internal/team", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ agentId, task })
+        body: JSON.stringify({ agentId, task, mode })
       });
       const data = await response.json();
       await refreshData();
@@ -113,19 +114,25 @@ export default function InternalTeamPage() {
           <form onSubmit={runTask} className="space-y-4 rounded-2xl border border-white/10 bg-white/[0.03] p-5">
             <div>
               <h2 className="text-lg font-semibold text-white">Donner une mission</h2>
-              <p className="mt-1 text-sm text-white/50">Le Directeur IA attribue la mission au spécialiste le plus pertinent selon les mots-clés.</p>
+              <p className="mt-1 text-sm text-white/50">Teste le routage et l’historique sans consommer de crédits OpenAI. Le mode réel sera disponible lorsque ton compte API sera rechargé.</p>
             </div>
             <label className="block text-sm text-white/70" htmlFor="team-agent">Agent responsable</label>
             <select id="team-agent" value={agentId} onChange={(event) => setAgentId(event.target.value)} className="w-full rounded-xl border border-white/10 bg-[#111827] px-3 py-3 text-sm text-white">
               <option value="director">Directeur IA — attribution automatique</option>
               {agents.filter((agent) => agent.id !== "director").map((agent) => <option key={agent.id} value={agent.id}>{agent.name}</option>)}
             </select>
+            <label className="block text-sm text-white/70" htmlFor="team-mode">Mode d’exécution</label>
+            <select id="team-mode" value={mode} onChange={(event) => setMode(event.target.value as "SIMULATION" | "LIVE")} className="w-full rounded-xl border border-white/10 bg-[#111827] px-3 py-3 text-sm text-white">
+              <option value="SIMULATION">Simulation — gratuite, sans appel OpenAI</option>
+              <option value="LIVE" disabled={!aiConfigured}>IA réelle — nécessite des crédits OpenAI</option>
+            </select>
             <label className="block text-sm text-white/70" htmlFor="team-task">Description de la mission</label>
             <textarea id="team-task" required minLength={5} maxLength={6000} rows={7} value={task} onChange={(event) => setTask(event.target.value)} placeholder="Exemple : prépare un calendrier de contenu sur 30 jours pour promouvoir NLAcademy Learn..." className="w-full resize-y rounded-xl border border-white/10 bg-[#111827] px-3 py-3 text-sm text-white outline-none placeholder:text-white/30 focus:border-brand-400" />
-            <button disabled={loading || !aiConfigured} className="rounded-xl bg-brand-500 px-5 py-3 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40">
-              {loading ? "Mission en cours..." : "Lancer la mission"}
+            <button disabled={loading || (mode === "LIVE" && !aiConfigured)} className="rounded-xl bg-brand-500 px-5 py-3 text-sm font-semibold text-white transition hover:opacity-90 disabled:cursor-not-allowed disabled:opacity-40">
+              {loading ? "Mission en cours..." : mode === "SIMULATION" ? "Lancer la simulation" : "Lancer la mission IA"}
             </button>
-            {!aiConfigured && <p className="text-xs text-amber-300">Le mode simulation n'est pas encore activé. Les missions seront activées lorsque le moteur IA sera disponible.</p>}
+            {mode === "SIMULATION" && <p className="text-xs text-sky-200">Simulation locale activée : aucun crédit OpenAI consommé. Le résultat sera clairement marqué comme démonstration.</p>}
+            {mode === "LIVE" && !aiConfigured && <p className="text-xs text-amber-300">La clé API n’est pas détectée. Choisis la simulation ou configure la clé serveur.</p>}
           </form>
 
           <aside className="space-y-4">
@@ -142,7 +149,7 @@ export default function InternalTeamPage() {
             <div className="rounded-2xl border border-white/10 p-5">
               <h2 className="font-semibold text-white">État du système</h2>
               <p className="mt-3 text-sm text-white/60">Agents enregistrés : {agents.length}</p>
-              <p className="mt-2 text-sm text-white/60">Historique persistant : <span className="text-emerald-300">connecté à Neon (à valider après déploiement du schéma)</span></p>
+              <p className="mt-2 text-sm text-white/60">Historique persistant : <span className="text-emerald-300">enregistré via la base de données</span></p>
               <p className="mt-2 text-xs text-white/40">Les connexions sociales et outils d'exécution seront activés séparément, après autorisation des comptes.</p>
             </div>
           </aside>
@@ -157,9 +164,11 @@ export default function InternalTeamPage() {
                 <h2 className="mt-1 text-lg font-semibold text-white">{result.assignedAgent.name}</h2>
                 <p className="text-xs text-white/50">{result.assignedAgent.department} · Réf. {result.missionId}</p>
               </div>
-              <span className="rounded-full border border-amber-400/30 px-3 py-1 text-xs text-amber-200">Validation humaine requise pour action externe</span>
+              <span className={`rounded-full border px-3 py-1 text-xs ${result.mode === "SIMULATION" ? "border-sky-400/30 text-sky-200" : "border-amber-400/30 text-amber-200"}`}>{result.mode === "SIMULATION" ? "Simulation — résultat non IA" : "Exécution IA réelle"}</span>
             </div>
+            {result.notice && <p className="text-xs text-sky-200">{result.notice}</p>}
             <pre className="whitespace-pre-wrap font-sans text-sm leading-7 text-white/80">{result.answer}</pre>
+            <p className="text-xs text-white/45">Toute action externe reste soumise à validation humaine.</p>
           </section>
         )}
 
