@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import { DashboardTopbar } from "@/components/dashboard/topbar";
 
 type Agent = { id: string; name: string; title: string; department: string; mission: string; status: string; operational: boolean };
-type Mission = {
+type MissionStep = { id: string; agentId: string; agentName: string; department: string; position: number; status: string; output: string | null; executionMode: string; errorMessage: string | null; startedAt: string | null; completedAt: string | null };\ntype Mission = {
   id: string; requestedAgentId: string; assignedAgentId: string;
   assignedAgentName: string; department: string; task: string;
   answer: string | null; status: string; executionMode: string;
