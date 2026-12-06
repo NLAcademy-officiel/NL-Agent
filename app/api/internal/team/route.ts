@@ -78,7 +78,11 @@ export async function GET() {
         id: true, requestedAgentId: true, assignedAgentId: true,
         assignedAgentName: true, department: true, task: true,
         answer: true, status: true, executionMode: true,
-        errorMessage: true, requiresHumanApproval: true, createdAt: true
+        errorMessage: true, requiresHumanApproval: true, createdAt: true,
+        steps: {
+          orderBy: { position: "asc" },
+          select: { id: true, agentId: true, agentName: true, department: true, position: true, status: true, output: true, executionMode: true, errorMessage: true, startedAt: true, completedAt: true }
+        }
       }
     }),
     prisma.internalMission.count({ where: { createdByUserId: session.userId } })
