@@ -296,6 +296,28 @@ model Usage {
   @@index([organizationId])
 }
 
+
+/// Historique durable des missions du centre de commandement interne.
+model InternalMission {
+  id                    String   @id @default(cuid())
+  requestedAgentId      String
+  assignedAgentId       String
+  assignedAgentName     String
+  department            String
+  task                  String   @db.Text
+  answer                String?  @db.Text
+  status                String   @default("PENDING")
+  executionMode         String   @default("LIVE")
+  errorMessage          String?  @db.Text
+  requiresHumanApproval Boolean  @default(true)
+  createdByUserId       String
+  createdAt             DateTime @default(now())
+  updatedAt             DateTime @updatedAt
+
+  @@index([createdByUserId, createdAt])
+  @@index([status, createdAt])
+}
+
 enum UserRole {
   PLATFORM_ADMIN
   OWNER
