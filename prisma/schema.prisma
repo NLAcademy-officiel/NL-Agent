@@ -313,9 +313,33 @@ model InternalMission {
   createdByUserId       String
   createdAt             DateTime @default(now())
   updatedAt             DateTime @updatedAt
+  steps                 InternalMissionStep[]
 
   @@index([createdByUserId, createdAt])
   @@index([status, createdAt])
+}
+
+
+/// Étapes séquentielles exécutées par les spécialistes d'une mission coordonnée.
+model InternalMissionStep {
+  id             String   @id @default(cuid())
+  missionId      String
+  agentId        String
+  agentName      String
+  department     String
+  position       Int
+  status         String   @default("PENDING")
+  inputContext   String   @db.Text
+  output         String?  @db.Text
+  executionMode  String   @default("SIMULATION")
+  errorMessage   String?  @db.Text
+  startedAt      DateTime?
+  completedAt    DateTime?
+  createdAt      DateTime @default(now())
+  mission        InternalMission @relation(fields: [missionId], references: [id], onDelete: Cascade)
+
+  @@unique([missionId, position])
+  @@index([missionId, status])
 }
 
 enum UserRole {
