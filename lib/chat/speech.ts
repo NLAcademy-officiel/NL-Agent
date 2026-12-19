@@ -1,3 +1,5 @@
+import { speechText } from "@/lib/chat/markdown";
+
 /** Lecture à voix haute (synthèse vocale du navigateur) et reconnaissance vocale. */
 
 let token = 0;
@@ -6,10 +8,17 @@ export function speechOutputSupported() {
   return typeof window !== "undefined" && "speechSynthesis" in window;
 }
 
-/** À appeler dans un geste de l'utilisateur (clic) : certains navigateurs mobiles l'exigent. */
+/** À appeler dans un geste de l'utilisateur (clic) : iOS et Android l'exigent pour débloquer le son. */
 export function unlockSpeech() {
   try {
-    if (speechOutputSupported()) window.speechSynthesis.speak(new SpeechSynthesisUtterance(""));
+    if (!speechOutputSupported()) return;
+
+    const synth = window.speechSynthesis;
+    synth.resume();
+
+    const utterance = new SpeechSynthesisUtterance(" ");
+    utterance.volume = 0;
+    synth.speak(utterance);
   } catch {
     /* ignoré */
   }
@@ -23,17 +32,6 @@ export function stopSpeaking() {
   } catch {
     /* ignoré */
   }
-}
-
-function cleanForSpeech(text: string) {
-  return text
-    .replace(/\*\*/g, "")
-    .replace(/^\s*[-*•]\s+/gm, "")
-    .replace(/^\s*\d+[.)]\s+/gm, "")
-    .replace(/https?:\/\/\S+/g, "lien")
-    .replace(/[#`_]/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
 }
 
 function detectLang(text: string) {
@@ -50,7 +48,7 @@ function chunks(text: string) {
   let current = "";
 
   for (const sentence of sentences) {
-    if ((current + sentence).length > 200 && current) {
+    if ((current + sentence).length > 180 && current) {
       result.push(current.trim());
       current = sentence;
     } else {
@@ -63,54 +61,110 @@ function chunks(text: string) {
   return result;
 }
 
-/** Lit le texte à voix haute. `onEnd` est appelé à la fin, sauf si la lecture est interrompue. */
-export function speak(text: string, onEnd?: () => void) {
+/** Les voix se chargent de façon asynchrone sur Chrome et Android : on les attend brièvement. */
+function loadVoices(): Promise<SpeechSynthesisVoice[]> {
+  return new Promise((resolve) => {
+    const synth = window.speechSynthesis;
+    const now = synth.getVoices();
+
+    if (now.length > 0) return resolve(now);
+
+    const done = () => {
+      synth.removeEventListener("voiceschanged", done);
+      resolve(synth.getVoices());
+    };
+
+    synth.addEventListener("voiceschanged", done);
+    setTimeout(done, 800);
+  });
+}
+
+/**
+ * Lit le texte à voix haute.
+ * - `onEnd` : appelé à la fin de la lecture (pas si elle est interrompue) ;
+ * - `onBlocked` : appelé si l'appareil refuse de produire du son (il faut alors un nouveau toucher).
+ */
+export function speak(text: string, onEnd?: () => void, onBlocked?: () => void) {
   if (!speechOutputSupported()) {
-    onEnd?.();
+    onBlocked ? onBlocked() : onEnd?.();
     return;
   }
 
   stopSpeaking();
 
   const mine = token;
-  const clean = cleanForSpeech(text);
-  const parts = chunks(clean);
+  const parts = chunks(speechText(text));
 
   if (parts.length === 0) {
     onEnd?.();
     return;
   }
 
-  const lang = detectLang(clean);
-  const voice = window.speechSynthesis
-    .getVoices()
-    .find((v) => v.lang.toLowerCase().startsWith(lang.slice(0, 2)));
+  const lang = detectLang(parts.join(" "));
 
-  let index = 0;
-
-  const next = () => {
+  // Chrome ignore un speak() lancé juste après cancel() : courte pause.
+  setTimeout(async () => {
     if (mine !== token) return;
 
-    const part = parts[index];
-    index += 1;
+    const voices = await loadVoices();
+    if (mine !== token) return;
 
-    if (part === undefined) {
-      onEnd?.();
-      return;
-    }
+    const prefix = lang.slice(0, 2);
+    const voice =
+      voices.find((v) => v.lang.toLowerCase() === lang.toLowerCase()) ??
+      voices.find((v) => v.lang.toLowerCase().startsWith(prefix));
 
-    const utterance = new SpeechSynthesisUtterance(part);
-    utterance.lang = lang;
-    if (voice) utterance.voice = voice;
-    utterance.onend = next;
-    utterance.onerror = () => {
-      if (mine === token) onEnd?.();
+    const synth = window.speechSynthesis;
+    let index = 0;
+    let started = false;
+
+    const watchdog = setTimeout(() => {
+      if (mine === token && !started && !synth.speaking) {
+        stopSpeaking();
+        onBlocked ? onBlocked() : onEnd?.();
+      }
+    }, 3000);
+
+    const next = () => {
+      if (mine !== token) return;
+
+      const part = parts[index];
+      index += 1;
+
+      if (part === undefined) {
+        clearTimeout(watchdog);
+        onEnd?.();
+        return;
+      }
+
+      const utterance = new SpeechSynthesisUtterance(part);
+      utterance.lang = voice?.lang ?? lang;
+      if (voice) utterance.voice = voice;
+      utterance.volume = 1;
+      utterance.rate = 1;
+      utterance.onstart = () => {
+        started = true;
+      };
+      utterance.onend = next;
+      utterance.onerror = (event) => {
+        if (mine !== token) return;
+
+        const reason = (event as SpeechSynthesisErrorEvent).error;
+
+        // « interrupted » / « canceled » : arrêt volontaire. « not-allowed » : geste requis.
+        if (reason === "interrupted" || reason === "canceled") return;
+
+        clearTimeout(watchdog);
+        if (reason === "not-allowed") onBlocked ? onBlocked() : onEnd?.();
+        else onEnd?.();
+      };
+
+      synth.resume();
+      synth.speak(utterance);
     };
 
-    window.speechSynthesis.speak(utterance);
-  };
-
-  next();
+    next();
+  }, 120);
 }
 
 /* Reconnaissance vocale (non incluse dans les types DOM standard). */

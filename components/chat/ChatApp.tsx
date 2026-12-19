@@ -36,6 +36,7 @@ import { Logo } from "@/components/chat/logo";
 import { MessageActions } from "@/components/chat/MessageActions";
 import { ProfileMenu, type SessionUser } from "@/components/chat/ProfileMenu";
 import { ProjectsView } from "@/components/chat/ProjectsView";
+import { QuotaCard, quotaSpeech, type QuotaNotice } from "@/components/chat/QuotaCard";
 import { VoiceMode } from "@/components/chat/VoiceMode";
 import {
   ACCEPT_ATTRIBUTE,
@@ -198,6 +199,7 @@ export default function ChatApp({
   const [voiceOpen, setVoiceOpen] = useState(false);
   const [speakingId, setSpeakingId] = useState<string | null>(null);
   const [arrivedId, setArrivedId] = useState<string | null>(null);
+  const [quota, setQuota] = useState<QuotaNotice | null>(null);
 
   const scrollRef = useRef<HTMLDivElement | null>(null);
   const textareaRef = useRef<HTMLTextAreaElement | null>(null);
@@ -374,12 +376,22 @@ export default function ChatApp({
 
         if (!response.ok || !response.body) {
           let message = "Impossible d'obtenir une réponse. Réessayez.";
+          let result: { error?: string; code?: string; resetAt?: string; tier?: string } = {};
 
           try {
-            const result = await response.json();
+            result = await response.json();
             if (result.error) message = result.error;
           } catch {
             /* corps non JSON */
+          }
+
+          // Quota atteint : vibration, carte « Mettre à niveau » et heure exacte de réinitialisation.
+          const resetAt = result.resetAt ? Date.parse(result.resetAt) : NaN;
+
+          if (response.status === 429 && result.code === "QUOTA_REACHED" && !Number.isNaN(resetAt)) {
+            setQuota({ resetAt, tier: result.tier ?? "visitor" });
+            vibrate([90, 60, 90, 60, 180]);
+            return quotaSpeech(resetAt);
           }
 
           throw new Error(message);
@@ -400,6 +412,7 @@ export default function ChatApp({
           // La réponse commence : petite vibration du téléphone et du logo.
           if (!arrived && reply) {
             arrived = true;
+            setQuota(null);
             vibrate(18);
             setArrivedId(assistantId);
             setTimeout(() => setArrivedId((current) => (current === assistantId ? null : current)), 700);
@@ -979,6 +992,14 @@ export default function ChatApp({
                 </div>
               );
             })}
+
+            {quota && (
+              <QuotaCard
+                notice={quota}
+                onExpire={() => setQuota(null)}
+                onDismiss={() => setQuota(null)}
+              />
+            )}
           </div>
         </div>
 
