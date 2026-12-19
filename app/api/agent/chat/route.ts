@@ -1,6 +1,8 @@
 import { NextResponse } from "next/server";
 import OpenAI from "openai";
 
+import { unitsForRequest } from "@/lib/billing/quota";
+import { consumeQuota, quotaReachedResponse } from "@/lib/billing/quota-server";
 import { prisma } from "@/lib/database/prisma";
 import { getAuthenticatedSession } from "@/lib/auth/guard";
 import {
@@ -99,6 +101,14 @@ export async function POST(request: Request) {
         { status: 400 }
       );
     }
+
+    const quota = await consumeQuota({
+      request,
+      session,
+      units: unitsForRequest({ hasAttachments: false }),
+    });
+
+    if (!quota.allowed) return quotaReachedResponse(quota);
 
     const agent = await prisma.agent.findFirst({
       where: { organizationId: session.organizationId, status: "ACTIVE" },

@@ -3,6 +3,9 @@ import OpenAI from "openai";
 
 import { AI_MODEL } from "@/lib/ai/agent";
 import { fallbackReply } from "@/lib/ai/fallback";
+import { getAuthenticatedSession } from "@/lib/auth/guard";
+import { unitsForRequest } from "@/lib/billing/quota";
+import { consumeQuota, quotaReachedResponse } from "@/lib/billing/quota-server";
 import { clientIp, rateLimit } from "@/lib/security/rate-limit";
 
 /**
@@ -67,6 +70,12 @@ PHOTOS ET FICHIERS :
 TON RÔLE :
 - Expliquer NL Agent et aider à démarrer (créer un compte, configurer l'agent, installer le widget).
 - Aider aussi de façon générale : rédiger un message de prospection, une présentation d'offre, répondre à une question simple.
+
+MISE EN FORME (rendue à l'écran) :
+- Structure les réponses longues : grands titres en gras sur leur propre ligne (**Titre**) ou avec # / ##, listes à puces ou numérotées pour les étapes.
+- Pour comparer, classer ou récapituler plusieurs éléments (offres, prix, étapes, avantages), utilise un tableau Markdown (| Colonne | Colonne |).
+- Marque ce qui réussit ou est inclus avec ✅ et ce qui échoue, manque ou est impossible avec ❌ (⚠️ pour une attention). Ces symboles s'affichent en vert / rouge / orange.
+- Pas de mise en forme lourde pour une réponse courte ou une simple salutation.
 
 STYLE :
 - Réponds dans la langue de l'utilisateur (français par défaut).
@@ -170,12 +179,17 @@ type ChunkStream = AsyncIterable<{
   choices: { delta?: { content?: string | null } }[];
 }>;
 
-function textResponse(text: string, mode: "ai" | "fallback" = "fallback") {
+function textResponse(
+  text: string,
+  mode: "ai" | "fallback" = "fallback",
+  extra: Record<string, string> = {}
+) {
   return new Response(text, {
     headers: {
       "Content-Type": "text/plain; charset=utf-8",
       "Cache-Control": "no-store",
       "X-NL-Mode": mode,
+      ...extra,
     },
   });
 }
@@ -246,11 +260,22 @@ export async function POST(request: Request) {
     }
 
     const hasAttachments = Boolean(last.attachments?.length);
+
+    // Quota d'utilisation (fenêtre de 2 h) : la requête n'est comptée qu'une fois validée.
+    const quota = await consumeQuota({
+      request,
+      session: await getAuthenticatedSession(),
+      units: unitsForRequest({ hasAttachments }),
+    });
+
+    if (!quota.allowed) return quotaReachedResponse(quota);
+
+    const extraHeaders: Record<string, string> = quota.setCookie ? { "Set-Cookie": quota.setCookie } : {};
     const fallbackText = () =>
       (hasAttachments ? ATTACHMENTS_UNAVAILABLE : "") + fallbackReply(last.content);
 
     if (!primaryClient) {
-      return textResponse(fallbackText());
+      return textResponse(fallbackText(), "fallback", extraHeaders);
     }
 
     const voiceHint =
@@ -293,10 +318,10 @@ export async function POST(request: Request) {
           });
         } catch (secondaryError) {
           console.error("OpenAI secondary provider failed:", secondaryError);
-          return textResponse(fallbackText());
+          return textResponse(fallbackText(), "fallback", extraHeaders);
         }
       } else {
-        return textResponse(fallbackText());
+        return textResponse(fallbackText(), "fallback", extraHeaders);
       }
     }
 
@@ -332,6 +357,7 @@ export async function POST(request: Request) {
         "Cache-Control": "no-store",
         "X-Accel-Buffering": "no",
         "X-NL-Mode": "ai",
+        ...extraHeaders,
       },
     });
   } catch (error) {

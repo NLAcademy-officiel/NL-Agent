@@ -238,6 +238,16 @@ export default function ConversationsPage() {
         try {
           const result = await response.json();
           if (result.error) message = result.error;
+
+          if (result.code === "QUOTA_REACHED" && result.resetAt) {
+            const time = new Date(result.resetAt).toLocaleTimeString("fr-FR", { hour: "2-digit", minute: "2-digit" });
+            message = `❌ Quota atteint. Il se réinitialise à ${time}. Passez à l'offre supérieure dans « Abonnement » pour continuer maintenant.`;
+            try {
+              navigator.vibrate?.([90, 60, 90, 60, 180]);
+            } catch {
+              /* vibration indisponible */
+            }
+          }
         } catch {
           /* corps non JSON */
         }

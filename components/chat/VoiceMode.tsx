@@ -4,9 +4,10 @@ import { useEffect, useRef, useState } from "react";
 
 import { IconClose, IconMic, IconStop } from "@/components/chat/icons";
 import { Logo } from "@/components/chat/logo";
-import { getRecognition, speak, stopSpeaking, type RecognitionLike } from "@/lib/chat/speech";
+import { speechText } from "@/lib/chat/markdown";
+import { getRecognition, speak, stopSpeaking, unlockSpeech, type RecognitionLike } from "@/lib/chat/speech";
 
-type Phase = "listening" | "thinking" | "speaking" | "idle" | "denied" | "unsupported";
+type Phase = "listening" | "thinking" | "speaking" | "idle" | "denied" | "unsupported" | "blocked";
 
 const LABELS: Record<Phase, string> = {
   listening: "Je vous écoute…",
@@ -16,6 +17,7 @@ const LABELS: Record<Phase, string> = {
   denied: "Autorisez le micro dans votre navigateur pour parler à NL Agent.",
   unsupported:
     "Votre navigateur ne permet pas la reconnaissance vocale. Essayez avec Chrome ou Safari.",
+  blocked: "Le son est bloqué sur cet appareil. Touchez le bouton pour écouter la réponse.",
 };
 
 type Props = {
@@ -27,11 +29,13 @@ type Props = {
 export function VoiceMode({ onClose, onSend }: Props) {
   const [phase, setPhase] = useState<Phase>("idle");
   const [transcript, setTranscript] = useState("");
+  const [reply, setReply] = useState("");
 
   const aliveRef = useRef(true);
   const recRef = useRef<RecognitionLike | null>(null);
   const sendRef = useRef(onSend);
   const listenRef = useRef<() => void>(() => undefined);
+  const replyRef = useRef("");
 
   sendRef.current = onSend;
 
@@ -91,19 +95,18 @@ export function VoiceMode({ onClose, onSend }: Props) {
       }
 
       setPhase("thinking");
-      const reply = await sendRef.current(text);
+      const answer = await sendRef.current(text);
 
       if (!aliveRef.current) return;
 
-      if (!reply) {
+      if (!answer) {
         setPhase("idle");
         return;
       }
 
-      setPhase("speaking");
-      speak(reply, () => {
-        if (aliveRef.current) listenRef.current();
-      });
+      replyRef.current = answer;
+      setReply(answer);
+      playReply(answer);
     };
 
     recRef.current = rec;
@@ -115,6 +118,20 @@ export function VoiceMode({ onClose, onSend }: Props) {
     } catch {
       setPhase("idle");
     }
+  }
+
+  /** Lit la réponse à voix haute ; si l'appareil bloque le son, un toucher du bouton la relance. */
+  function playReply(answer: string) {
+    setPhase("speaking");
+    speak(
+      answer,
+      () => {
+        if (aliveRef.current) listenRef.current();
+      },
+      () => {
+        if (aliveRef.current) setPhase("blocked");
+      }
+    );
   }
 
   listenRef.current = listen;
@@ -145,6 +162,10 @@ export function VoiceMode({ onClose, onSend }: Props) {
     } else if (phase === "speaking") {
       stopSpeaking();
       listen();
+    } else if (phase === "blocked") {
+      // Ce toucher est un geste de l'utilisateur : le son est alors autorisé.
+      unlockSpeech();
+      playReply(replyRef.current);
     } else if (phase === "idle" || phase === "denied") {
       listen();
     }
@@ -199,6 +220,12 @@ export function VoiceMode({ onClose, onSend }: Props) {
             « {transcript} »
           </p>
         )}
+
+        {reply && phase !== "listening" && (
+          <p className="mt-4 max-h-32 max-w-md overflow-y-auto font-chat text-[17px] leading-7 text-white/80">
+            {speechText(reply)}
+          </p>
+        )}
       </div>
 
       <div className="flex items-center justify-center gap-6 pb-12 pt-4">
@@ -206,7 +233,7 @@ export function VoiceMode({ onClose, onSend }: Props) {
           type="button"
           onClick={onMicPress}
           disabled={phase === "thinking" || phase === "unsupported"}
-          aria-label={active ? "Terminer et envoyer" : phase === "speaking" ? "Interrompre" : "Parler"}
+          aria-label={active ? "Terminer et envoyer" : phase === "speaking" ? "Interrompre" : phase === "blocked" ? "Écouter la réponse" : "Parler"}
           className={`flex h-20 w-20 items-center justify-center rounded-full text-white shadow-lg transition disabled:opacity-40 ${
             active ? "bg-brand-500 hover:bg-brand-600" : "bg-white/10 hover:bg-white/15"
           }`}
