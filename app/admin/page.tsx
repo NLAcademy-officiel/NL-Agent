@@ -6,6 +6,10 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Badge } from "@/components/ui/badge";
 import { prisma } from "@/lib/database/prisma";
 import { getSession } from "@/lib/auth/session";
+import { isPlatformAdminSession } from "@/lib/admin/access";
+import { legacySummary } from "@/lib/admin/legacy-sales";
+import { getVisitStats } from "@/lib/analytics/visits";
+import { countPerDay, lastDays, sumPerDay, total, type DayPoint } from "@/lib/analytics/series";
 
 export const metadata: Metadata = {
 title: "Administration | NL Agent",
@@ -27,33 +31,16 @@ if (!session) {
 redirect("/auth/login");
 }
 
-// Seul un administrateur de la plateforme peut accéder aux données globales :
-// - le rôle PLATFORM_ADMIN, ou
-// - un compte existant dont l'e-mail figure dans PLATFORM_ADMIN_EMAILS
-//   (liste séparée par des virgules, définie dans Vercel).
-let isPlatformAdmin = session.role === "PLATFORM_ADMIN";
-
-if (!isPlatformAdmin) {
-const allowList = (process.env.PLATFORM_ADMIN_EMAILS ?? "")
-.split(",")
-.map((email) => email.trim().toLowerCase())
-.filter(Boolean);
-
-if (allowList.length > 0) {
-const account = await prisma.user.findUnique({
-where: { id: session.userId },
-select: { email: true },
-});
-
-isPlatformAdmin = Boolean(
-account && allowList.includes(account.email.toLowerCase())
-);
-}
-}
-
-if (!isPlatformAdmin) {
+// Seul un administrateur de la plateforme peut accéder aux données globales
+// (rôle PLATFORM_ADMIN ou e-mail listé dans PLATFORM_ADMIN_EMAILS).
+if (!(await isPlatformAdminSession(session))) {
 redirect("/dashboard");
 }
+
+const now = new Date();
+const days = lastDays(7, now);
+const since = new Date(`${days[0]}T00:00:00.000Z`);
+const todayKey = days[days.length - 1] ?? "";
 
 const [
 organizations,
@@ -67,6 +54,10 @@ payments,
 latestSubscriptions,
 latestUsers,
 latestOrganizations,
+visitStats,
+userDates,
+agentDates,
+paidPayments,
 ] = await Promise.all([
 prisma.organization.count(),
 
@@ -137,7 +128,33 @@ slug: true,
 createdAt: true,
 },
 }),
+
+getVisitStats(now),
+
+prisma.user.findMany({
+where: { createdAt: { gte: since } },
+select: { createdAt: true },
+}),
+
+prisma.agent.findMany({
+where: { createdAt: { gte: since } },
+select: { createdAt: true },
+}),
+
+prisma.sasPayPayment.findMany({
+where: { status: "PAID" },
+select: { amount: true, paidAt: true, createdAt: true },
+}),
 ]);
+
+const legacy = legacySummary();
+
+const userSeries = countPerDay(userDates.map((u) => u.createdAt), days);
+const agentSeries = countPerDay(agentDates.map((a) => a.createdAt), days);
+const paymentItems = paidPayments.map((p) => ({ date: p.paidAt ?? p.createdAt, amount: p.amount }));
+const revenueSeries = sumPerDay(paymentItems, days);
+const saspayTotal = paymentItems.reduce((sum, p) => sum + p.amount, 0);
+const todayOf = (series: DayPoint[]) => series.find((p) => p.day === todayKey)?.value ?? 0;
 
 return (
 <>
@@ -164,7 +181,89 @@ l&apos;application NL Agent.
 </p>
 </div>
 
-{/* STATISTIQUES PRINCIPALES */}
+{/* TRAFIC ET CROISSANCE : aujourd'hui / 7 jours / total */}
+
+<div className="grid gap-4 lg:grid-cols-3">
+<TrendCard
+title="Visiteurs (clics sur le lien)"
+accent="from-sky-500/20"
+today={visitStats.todayVisitors}
+week={visitStats.last7Visitors}
+all={visitStats.totalVisitors}
+series={visitStats.dailyVisitors}
+note={visitStats.ok ? `${visitStats.totalVisits} visites au total` : "Suivi indisponible pour le moment"}
+/>
+
+<TrendCard
+title="Nouveaux utilisateurs"
+accent="from-emerald-500/20"
+today={todayOf(userSeries)}
+week={total(userSeries)}
+all={users}
+series={userSeries}
+note="Comptes créés"
+/>
+
+<TrendCard
+title="Équipes IA créées"
+accent="from-violet-500/20"
+today={todayOf(agentSeries)}
+week={total(agentSeries)}
+all={agents}
+series={agentSeries}
+note="Agents IA créés par les utilisateurs"
+/>
+</div>
+
+<p className="mt-2 text-xs text-white/40">
+Le comptage des visiteurs a démarré lors de la mise en ligne de cette fonction : il n&apos;y a pas d&apos;historique avant cette date. Jours en heure d&apos;Abidjan (UTC).
+</p>
+
+{/* REVENUS */}
+
+<section className="mt-8">
+<Card className="overflow-hidden">
+<CardHeader>
+<CardTitle>Ventes et revenus</CardTitle>
+</CardHeader>
+
+<CardContent>
+<div className="grid gap-4 md:grid-cols-3">
+<div className="rounded-2xl border border-white/10 bg-gradient-to-br from-amber-500/15 to-transparent p-5">
+<p className="text-sm text-white/60">Ventes antérieures (saisies)</p>
+<p className="mt-2 text-3xl font-bold text-white">{formatFcfa(legacy.revenue)}</p>
+<p className="mt-2 text-xs text-white/50">{legacy.subscriptions} abonnements vendus avant SasPay</p>
+<ul className="mt-3 space-y-1 text-sm text-white/70">
+{legacy.lines.map((line) => (
+<li key={line.plan} className="flex justify-between gap-3">
+<span>{line.count} × {line.plan} ({formatFcfa(line.unitPrice)})</span>
+<span className="font-medium text-white">{formatFcfa(line.count * line.unitPrice)}</span>
+</li>
+))}
+</ul>
+</div>
+
+<div className="rounded-2xl border border-white/10 bg-gradient-to-br from-emerald-500/15 to-transparent p-5">
+<p className="text-sm text-white/60">Paiements SasPay confirmés</p>
+<p className="mt-2 text-3xl font-bold text-white">{formatFcfa(saspayTotal)}</p>
+<p className="mt-2 text-xs text-white/50">{paidPayments.length} paiement(s) · 7 derniers jours : {formatFcfa(total(revenueSeries))}</p>
+<p className="mt-3 text-xs text-white/40">Aujourd&apos;hui : {formatFcfa(todayOf(revenueSeries))}</p>
+</div>
+
+<div className="rounded-2xl border border-white/10 bg-gradient-to-br from-sky-500/20 to-transparent p-5">
+<p className="text-sm text-white/60">Total général</p>
+<p className="mt-2 text-3xl font-bold text-white">{formatFcfa(legacy.revenue + saspayTotal)}</p>
+<p className="mt-2 text-xs text-white/50">{legacy.subscriptions + paidPayments.length} abonnements payés</p>
+</div>
+</div>
+
+<Bars series={revenueSeries} format={formatFcfa} color="bg-emerald-400" />
+</CardContent>
+</Card>
+</section>
+
+<h2 className="mb-3 mt-10 text-sm font-semibold uppercase tracking-wide text-white/50">Vue d&apos;ensemble</h2>
+
 
 <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
 <AdminCard
@@ -391,4 +490,81 @@ day: "2-digit",
 month: "2-digit",
 year: "numeric",
 }).format(date);
+}
+
+
+function formatFcfa(value: number) {
+return `${new Intl.NumberFormat("fr-FR").format(value).replace(/[\u202f\u00a0]/g, " ")} F`;
+}
+
+function Bars({
+series,
+format = (v: number) => String(v),
+color = "bg-sky-400",
+}: {
+series: DayPoint[];
+format?: (value: number) => string;
+color?: string;
+}) {
+const max = Math.max(1, ...series.map((p) => p.value));
+
+return (
+<div className="mt-5 flex h-28 items-end gap-2">
+{series.map((point) => (
+<div key={point.day} className="flex h-full flex-1 flex-col justify-end text-center" title={`${point.label} : ${format(point.value)}`}>
+<span className="mb-1 text-[10px] text-white/60">{point.value > 0 ? format(point.value) : ""}</span>
+<div
+className={`w-full rounded-t-md ${color} ${point.value === 0 ? "opacity-20" : ""}`}
+style={{ height: `${Math.max(point.value === 0 ? 3 : 8, (point.value / max) * 70)}%` }}
+/>
+<span className="mt-1 text-[10px] text-white/40">{point.label}</span>
+</div>
+))}
+</div>
+);
+}
+
+function TrendCard({
+title,
+accent,
+today,
+week,
+all,
+series,
+note,
+}: {
+title: string;
+accent: string;
+today: number;
+week: number;
+all: number;
+series: DayPoint[];
+note: string;
+}) {
+return (
+<Card className="overflow-hidden">
+<CardContent className={`bg-gradient-to-br ${accent} to-transparent p-5`}>
+<p className="text-sm font-medium text-white/80">{title}</p>
+
+<div className="mt-4 grid grid-cols-3 gap-2 text-center">
+<Stat label="Aujourd'hui" value={today} />
+<Stat label="7 jours" value={week} />
+<Stat label="Total" value={all} />
+</div>
+
+<Bars series={series} />
+
+<p className="mt-3 text-xs text-white/40">{note}</p>
+</CardContent>
+</Card>
+);
+}
+
+function Stat({ label, value }: { label: string; value: number }) {
+return (
+<div className="rounded-xl bg-white/5 px-2 py-3">
+<p className="text-2xl font-bold text-white">{value}</p>
+<p className="text-[11px] uppercase tracking-wide text-white/50">{label}</p>
+</div>
+);
 }
